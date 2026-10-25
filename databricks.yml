@@ -1,0 +1,43 @@
+bundle:
+  name: insureops-lakehouse
+
+python:
+  venv_path: .venv
+
+include:
+  - "resources/*.yml"
+
+variables:
+  catalog:
+    description: "Target Unity Catalog catalog name"
+    default: "insureops"
+  schema:
+    description: "Target Unity Catalog schema name"
+    default: "underwriting"
+  warehouse_id:
+    description: "Databricks SQL Serverless Warehouse ID for dashboards and Genie"
+    default: "auto"
+  llm_endpoint:
+    description: "Databricks Model Serving endpoint for agentic extraction and tool calling"
+    default: "databricks-meta-llama-3-3-70b-instruct"
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      catalog: "insureops_dev"
+      schema: "underwriting"
+
+  prod:
+    mode: production
+    workspace:
+      root_path: /Workspace/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      catalog: "insureops"
+      schema: "underwriting"
+    # Service principal run_as configuration for production CI/CD execution
+    # run_as:
+    #   service_principal_name: "00000000-0000-0000-0000-000000000000"

@@ -1,0 +1,29 @@
+-- ==============================================================================
+-- Module: gold_underwriting_views.sql
+-- Layer 2: Lakeflow Declarative Pipelines - Gold Layer Analytical Views
+--
+-- Implements business KPI aggregations in pure Spark SQL:
+-- - Incurred loss ratio by carrier, policy year, and line of business (LOB).
+-- - Policy risk scoring and historical claim aggregations.
+-- - Executed as Materialized Views within the Lakeflow Declarative Pipeline.
+--
+-- Note: Template skeleton with docstrings and query outlines. Implementation to be added.
+-- ==============================================================================
+
+-- GOLD LAYER STUB: Materialized View for Underwriting Summary
+-- CREATE OR REFRESH MATERIALIZED VIEW gold_underwriting_summary
+-- COMMENT 'Curated Gold underwriting metrics aggregated by carrier, year, and line of business'
+-- CLUSTER BY (policy_year, carrier)
+-- AS
+-- SELECT
+--   YEAR(s.policy_effective_date) AS policy_year,
+--   s.carrier,
+--   s.lob,
+--   COUNT(DISTINCT s.policy_id) AS total_policies_written,
+--   SUM(s.gross_premium) AS total_gross_premium,
+--   COALESCE(SUM(c.incurred_amount), 0) AS total_incurred_claims,
+--   COALESCE(SUM(c.incurred_amount), 0) / NULLIF(SUM(s.gross_premium), 0) AS loss_ratio
+-- FROM LIVE.silver_policy_submissions s
+-- LEFT JOIN LIVE.silver_extracted_claims c
+--   ON s.policy_id = c.policy_id
+-- GROUP BY 1, 2, 3;

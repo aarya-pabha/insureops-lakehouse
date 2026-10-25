@@ -1,0 +1,40 @@
+# Databricks Workflows multi-task orchestration job definition
+resources:
+  jobs:
+    insureops_orchestrator:
+      name: "[${bundle.target}] insureops_daily_pipeline"
+
+      schedule:
+        quartz_cron_expression: "0 0 4 * * ?"
+        timezone_id: "Europe/London"
+
+      tasks:
+        - task_key: run_medallion_pipeline
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.medallion_pipeline.id}
+
+        - task_key: run_document_parser
+          depends_on:
+            - task_key: run_medallion_pipeline
+          spark_sql_task:
+            sql_file: ../src/extraction/document_parser.sql
+            warehouse_id: ${var.warehouse_id}
+
+        - task_key: run_math_validation
+          depends_on:
+            - task_key: run_document_parser
+          spark_python_task:
+            python_file: ../src/extraction/math_validator.py
+          environment_key: default_env
+
+        - task_key: run_agent_eval
+          depends_on:
+            - task_key: run_math_validation
+          spark_python_task:
+            python_file: ../src/agents/evaluate_agent.py
+          environment_key: default_env
+
+      environments:
+        - environment_key: default_env
+          spec:
+            client: "1"

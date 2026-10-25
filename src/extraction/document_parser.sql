@@ -1,0 +1,42 @@
+-- ==============================================================================
+-- Module: document_parser.sql
+-- Layer 4: Unstructured Document Extraction & Model-Enabled Processing
+--
+-- Orchestrates multi-stage document processing directly in Databricks SQL:
+-- 1. ai_parse_document(content, map('version', '2.0')) to extract layout-aware markdown/tables.
+-- 2. ai_classify() to categorize incoming files (Loss Run, Statement of Values, Broker Email).
+-- 3. ai_query() with strict JSON schema to extract policy metadata and claim rows into VARIANT.
+-- 4. Automatic Variant Shredding on VARIANT payload column for sub-second colon queries.
+--
+-- Note: Template skeleton with docstrings and query outlines. Implementation to be added.
+-- ==============================================================================
+
+-- STUB: Unstructured Extraction Pipeline Query
+-- WITH raw_files AS (
+--   SELECT path, content
+--   FROM READ_FILES('/Volumes/insureops/underwriting/raw_landing/documents/', format => 'binaryFile')
+-- ),
+-- parsed_documents AS (
+--   SELECT
+--     path,
+--     ai_parse_document(content, map('version', '2.0')) AS parsed_text
+--   FROM raw_files
+-- ),
+-- classified_documents AS (
+--   SELECT
+--     path,
+--     parsed_text,
+--     ai_classify(parsed_text, ARRAY('loss_run', 'statement_of_values', 'broker_email')) AS document_type
+--   FROM parsed_documents
+-- )
+-- SELECT
+--   path,
+--   document_type,
+--   PARSE_JSON(
+--     ai_query(
+--       endpoint => 'databricks-meta-llama-3-3-70b-instruct',
+--       request => CONCAT('Extract Loss Run JSON schema from: ', CAST(parsed_text AS STRING))
+--     )
+--   ) AS extracted_variant_payload
+-- FROM classified_documents
+-- WHERE document_type = 'loss_run';

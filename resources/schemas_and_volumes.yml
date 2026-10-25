@@ -1,0 +1,15 @@
+# Declarative Unity Catalog schema & Volume setup for InsureOps Lakehouse
+resources:
+  schemas:
+    underwriting_schema:
+      name: ${var.schema}
+      catalog_name: ${var.catalog}
+      comment: "Underwriting operations, claims history, and model extractions"
+
+  volumes:
+    raw_landing_volume:
+      name: "raw_landing"
+      catalog_name: ${var.catalog}
+      schema_name: ${var.schema}
+      volume_type: "MANAGED"
+      comment: "Landing zone for raw policy submissions, loss run PDFs, and SOV spreadsheets"

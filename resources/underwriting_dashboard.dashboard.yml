@@ -1,0 +1,7 @@
+# Databricks Asset Bundle definition for AI/BI Lakeview Dashboard
+resources:
+  dashboards:
+    underwriting_executive_dashboard:
+      display_name: "[${bundle.target}] InsureOps Underwriting & Claims Executive Dashboard"
+      file_path: ../src/analytics/underwriting_dashboard.lvdash.json
+      warehouse_id: ${var.warehouse_id}

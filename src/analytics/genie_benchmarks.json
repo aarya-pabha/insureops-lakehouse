@@ -1,0 +1,34 @@
+{
+  "$schema": "https://docs.databricks.com/en/genie/benchmark-schema.json",
+  "space_name": "InsureOps Underwriting & Claims Genie Space",
+  "description": "Self-service conversational interface for underwriting and claims analysts",
+  "curated_tables": [
+    "insureops.underwriting.gold_underwriting_summary",
+    "insureops.underwriting.mv_underwriting_kpis"
+  ],
+  "synonyms": {
+    "TIV": "total_insured_value",
+    "Loss Ratio": "loss_ratio",
+    "Claims Incurred": "incurred_amount",
+    "Earned Premium": "gross_premium",
+    "LOB": "line_of_business"
+  },
+  "trusted_queries": [
+    {
+      "question": "What is the overall loss ratio for commercial property in 2025?",
+      "sql": "SELECT loss_ratio FROM insureops.underwriting.mv_underwriting_kpis WHERE `Line of Business` = 'Commercial Property' AND `Policy Year` = 2025"
+    }
+  ],
+  "benchmark_questions": [
+    {
+      "id": 1,
+      "question": "What was the total earned premium by carrier in 2025?",
+      "expected_sql": "SELECT carrier, SUM(gross_premium) FROM insureops.underwriting.gold_underwriting_summary WHERE YEAR(policy_effective_date) = 2025 GROUP BY carrier"
+    },
+    {
+      "id": 2,
+      "question": "Which carrier had the highest loss ratio in casualty lines?",
+      "expected_sql": "SELECT carrier, loss_ratio FROM insureops.underwriting.mv_underwriting_kpis WHERE `Line of Business` = 'Casualty' ORDER BY loss_ratio DESC LIMIT 1"
+    }
+  ]
+}

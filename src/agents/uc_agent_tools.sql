@@ -1,0 +1,26 @@
+-- ==============================================================================
+-- Module: uc_agent_tools.sql
+-- Layer 5: Governed Unity Catalog SQL Tools for Mosaic AI Agent Calling
+--
+-- Exposes governed SQL UDFs in Unity Catalog that AI Agents invoke as tools:
+-- - lookup_claim_history(pol_id STRING): Returns prior 5-year claims and loss ratio.
+-- - get_carrier_risk_profile(carrier_name STRING): Returns carrier loss benchmarks.
+--
+-- Note: Template skeleton with docstrings and query outlines. Implementation to be added.
+-- ==============================================================================
+
+-- STUB: Unity Catalog SQL Tool Function for Claim History Lookup
+-- CREATE OR REPLACE FUNCTION insureops.underwriting.lookup_claim_history(pol_id STRING)
+-- RETURNS TABLE (
+--   claim_id STRING,
+--   date_of_loss DATE,
+--   loss_cause STRING,
+--   paid_amount DECIMAL(12,2),
+--   reserve_amount DECIMAL(12,2),
+--   incurred_amount DECIMAL(12,2)
+-- )
+-- COMMENT 'Retrieves detailed historical claims for a given policy ID to support automated underwriting risk assessment.'
+-- RETURN
+--   SELECT claim_id, date_of_loss, loss_cause, paid_amount, reserve_amount, incurred_amount
+--   FROM insureops.underwriting.silver_claims
+--   WHERE policy_id = pol_id;
