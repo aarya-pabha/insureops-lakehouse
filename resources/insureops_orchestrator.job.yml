@@ -1,40 +1,60 @@
-# Databricks Workflows multi-task orchestration job definition
+# Databricks Workflows multi-task orchestration job definition (M3)
 resources:
   jobs:
-    insureops_orchestrator:
-      name: "[${bundle.target}] insureops_daily_pipeline"
+    insureops_data_pipeline:
+      name: "insureops_data_pipeline"
+      performance_target: STANDARD
 
       schedule:
         quartz_cron_expression: "0 0 4 * * ?"
         timezone_id: "Europe/London"
+        pause_status: ${var.schedule_pause_status}
 
       tasks:
         - task_key: run_medallion_pipeline
           pipeline_task:
             pipeline_id: ${resources.pipelines.medallion_pipeline.id}
 
-        - task_key: run_document_parser
+        - task_key: extract_documents
           depends_on:
             - task_key: run_medallion_pipeline
-          spark_sql_task:
-            sql_file: ../src/extraction/document_parser.sql
+          sql_task:
+            file:
+              path: ../src/jobs/sql/01_extract_documents.sql
+              source: WORKSPACE
+            parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}
+              volume_path: "/Volumes/${var.catalog}/${var.schema}/raw_landing"
+              max_files_per_batch: ${var.max_files_per_batch}
             warehouse_id: ${var.warehouse_id}
 
-        - task_key: run_math_validation
+        - task_key: reconcile_claims
           depends_on:
-            - task_key: run_document_parser
+            - task_key: extract_documents
           spark_python_task:
-            python_file: ../src/extraction/math_validator.py
+            python_file: ../src/jobs/python/reconcile_claims.py
+            source: WORKSPACE
+            parameters:
+              - "--catalog"
+              - ${var.catalog}
+              - "--schema"
+              - ${var.schema}
           environment_key: default_env
 
-        - task_key: run_agent_eval
+        - task_key: build_gold_summary
           depends_on:
-            - task_key: run_math_validation
-          spark_python_task:
-            python_file: ../src/agents/evaluate_agent.py
-          environment_key: default_env
+            - task_key: reconcile_claims
+          sql_task:
+            file:
+              path: ../src/jobs/sql/03_build_gold_summary.sql
+              source: WORKSPACE
+            parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}
+            warehouse_id: ${var.warehouse_id}
 
       environments:
         - environment_key: default_env
           spec:
-            client: "1"
+            environment_version: "5"

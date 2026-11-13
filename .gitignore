@@ -17,12 +17,16 @@ env/
 # Databricks Asset Bundles local state & deployments
 .databricks/
 
-# Testing and linting
+# Testing, coverage, and local Spark scratch state
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
 .coverage
+.coverage.*
+coverage.xml
 htmlcov/
+spark-warehouse/
+metastore_db/
 
 # Environment variables & local credentials
 .env
@@ -35,3 +39,25 @@ htmlcov/
 Thumbs.db
 .idea/
 .vscode/
+
+# Local AI explainers, code graphs, security scratch, and runtime caches
+.archify/
+.gemini_security/
+graphify-out/
+.probe_cache.json
+mlruns/
+mlartifacts/
+mlflow.db
+*.log
+
+# Generated synthetic samples (keep README tracked)
+data/samples/*
+!data/samples/README.md
+
+# Personal learning guides, interview logs, AI workspace rules, and internal design drafts
+GEMINI.md
+docs/INTERVIEW_PREP_LOG.md
+docs/SKILL_GAP_AND_RESUME_MATRIX.md
+docs/databricks_learning_plan_and_resources_report.md
+docs/designs/
+docs/linkedin_databricks_certified_post.md

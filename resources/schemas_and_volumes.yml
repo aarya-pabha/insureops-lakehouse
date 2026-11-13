@@ -10,6 +10,6 @@ resources:
     raw_landing_volume:
       name: "raw_landing"
       catalog_name: ${var.catalog}
-      schema_name: ${var.schema}
+      schema_name: ${resources.schemas.underwriting_schema.name}
       volume_type: "MANAGED"
       comment: "Landing zone for raw policy submissions, loss run PDFs, and SOV spreadsheets"

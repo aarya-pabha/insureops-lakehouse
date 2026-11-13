@@ -1,18 +1,20 @@
-# Declarative Automation Bundle definition for Lakeflow Declarative Pipeline
+# Declarative Automation Bundle definition for Lakeflow Spark Declarative Pipeline (M2)
 resources:
   pipelines:
     medallion_pipeline:
-      name: "[${bundle.target}] insureops_medallion_pipeline"
+      name: "insureops_medallion_pipeline"
       catalog: ${var.catalog}
-      target: ${var.schema}
+      schema: ${var.schema}
       serverless: true
-      continuous: false
+
+      event_log:
+        catalog: ${var.catalog}
+        schema: ${var.schema}
+        name: sdp_event_log
 
       libraries:
         - file:
-            path: ../src/pipelines/bronze_silver_ingestion.py
-        - file:
-            path: ../src/pipelines/gold_underwriting_views.sql
+            path: ../src/pipelines/sdp_medallion.py
 
       configuration:
         bundle.source: ${workspace.file_path}

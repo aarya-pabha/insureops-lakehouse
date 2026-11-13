@@ -1,25 +1,68 @@
 bundle:
   name: insureops-lakehouse
+  databricks_cli_version: ">= 0.283.0"
 
-python:
-  venv_path: .venv
+experimental:
+  skip_name_prefix_for_schema: true
+
+artifacts:
+  default:
+    type: whl
+    build: uv build --wheel
+    path: .
+
+sync:
+  exclude:
+    - tests/**
+    - docs/**
+    - .github/**
+    - "*.md"
+    # Note: .archify/ and graphify-out/ are already ignored via .gitignore; add scripts/** in M1.
 
 include:
-  - "resources/*.yml"
+  - "resources/schemas_and_volumes.yml"
+  # Milestone-gated resource configs (uncomment as each milestone lands):
+  # - "resources/medallion_pipeline.pipeline.yml"     # M2: Lakeflow SDP & Auto CDC
+  # - "resources/insureops_orchestrator.job.yml"       # M3: AI SQL extraction, reconciliation & Gold workflow
+  # - "resources/underwriting_dashboard.dashboard.yml" # M6: AI/BI Lakeview executive dashboard
 
 variables:
   catalog:
     description: "Target Unity Catalog catalog name"
-    default: "insureops"
+    default: "insureops_dev"
   schema:
     description: "Target Unity Catalog schema name"
     default: "underwriting"
   warehouse_id:
-    description: "Databricks SQL Serverless Warehouse ID for dashboards and Genie"
-    default: "auto"
+    description: "Databricks SQL Serverless Warehouse ID for SQL tasks, dashboards, and Genie"
+    default: "66112ab93958d237"
   llm_endpoint:
-    description: "Databricks Model Serving endpoint for agentic extraction and tool calling"
+    description: "Open-weight Databricks Foundation Model Serving endpoint"
     default: "databricks-meta-llama-3-3-70b-instruct"
+  closed_llm_endpoint:
+    description: "Closed-weight Databricks Foundation Model Serving endpoint"
+    default: "databricks-claude-haiku-5-5"
+  embedding_endpoint:
+    description: "Databricks Foundation Model Serving endpoint for guideline embeddings"
+    default: "databricks-gte-large-en"
+  vs_endpoint_name:
+    description: "Managed Vector Search endpoint name (STORAGE_OPTIMIZED, ephemeral lifecycle)"
+    default: "insureops-vs-endpoint"
+  admin_principal:
+    description: "Workspace admin principal exempt from analyst row/column governance filters"
+    default: "${workspace.current_user.userName}"
+  max_files_per_batch:
+    description: "Upper bound on documents parsed per ai_parse_document batch"
+    default: "50"
+  mlflow_experiment_name:
+    description: "MLflow 3 tracking experiment path for LLM benchmark and GenAI evaluation"
+    default: "/Users/${workspace.current_user.userName}/insureops_benchmark"
+  app_name:
+    description: "Databricks App name (<= 30 chars; override in variable-overrides.json if needed)"
+    default: "insureops-uw-${workspace.current_user.domain_friendly_name}"
+  schedule_pause_status:
+    description: "Default workflow cron pause status (kept PAUSED in dev)"
+    default: "PAUSED"
 
 targets:
   dev:
@@ -34,10 +77,11 @@ targets:
   prod:
     mode: production
     workspace:
-      root_path: /Workspace/.bundle/${bundle.name}/${bundle.target}
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
     variables:
       catalog: "insureops"
       schema: "underwriting"
-    # Service principal run_as configuration for production CI/CD execution
+      app_name: "insureops-uw-prod"
+    # Optional service principal run_as configuration when an Account Service Principal exists:
     # run_as:
     #   service_principal_name: "00000000-0000-0000-0000-000000000000"

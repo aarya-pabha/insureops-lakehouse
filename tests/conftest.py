@@ -1,17 +1,34 @@
 """Pytest test configuration and fixtures."""
 
+import os
+import sys
+
 import pytest
-# Note: For local unit testing, SparkSession can be instantiated locally
-# or connected to serverless Databricks compute via Databricks Connect.
 
 
 @pytest.fixture(scope="session")
-def spark_session():
-    """Provides a local or remote SparkSession fixture for PySpark transformation tests."""
+def spark_session(tmp_path_factory):
+    """Provide a strict offline local SparkSession for PySpark transformation tests."""
+    os.environ.pop("SPARK_REMOTE", None)
+    os.environ.pop("SPARK_HOME", None)
+    os.environ["PYSPARK_PYTHON"] = sys.executable
+    os.environ["PYSPARK_DRIVER_PYTHON"] = sys.executable
+
+    warehouse_dir = tmp_path_factory.mktemp("spark_warehouse").as_uri()
+
+    from pyspark.sql import SparkSession
+
+    spark = (
+        SparkSession.builder.master("local[1]")
+        .appName("InsureOpsTests")
+        .config("spark.driver.host", "127.0.0.1")
+        .config("spark.driver.bindAddress", "127.0.0.1")
+        .config("spark.sql.shuffle.partitions", "2")
+        .config("spark.sql.warehouse.dir", warehouse_dir)
+        .config("spark.ui.enabled", "false")
+        .getOrCreate()
+    )
     try:
-        from pyspark.sql import SparkSession
-        spark = SparkSession.builder.master("local[1]").appName("InsureOpsTests").getOrCreate()
         yield spark
+    finally:
         spark.stop()
-    except Exception:
-        pytest.skip("Local PySpark not installed or cluster not connected")

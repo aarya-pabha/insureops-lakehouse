@@ -1,1 +1,1 @@
-"""Mosaic AI Agent Framework, tool definitions, and evaluation module."""
+"""LangGraph underwriting agent, UC SQL tools, and MLflow 3 evaluation."""

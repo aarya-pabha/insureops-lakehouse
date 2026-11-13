@@ -1,1 +1,1 @@
-"""Lakeflow Declarative Pipelines (DLT) module."""
+"""Lakeflow Spark Declarative Pipelines and Auto CDC transforms."""

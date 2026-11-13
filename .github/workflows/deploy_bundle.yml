@@ -2,63 +2,131 @@ name: CI/CD Pipeline - Databricks Asset Bundles
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - "feat/**"
   pull_request:
-    branches: [main]
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   validate_and_test:
     name: Lint, Test & Validate Bundle
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      _CHECK_DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      _CHECK_DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+      _CHECK_DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      _CHECK_DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.11"
-          cache: "pip"
+          persist-credentials: false
 
-      - name: Install uv and Dependencies
-        run: |
-          pip install uv
-          uv pip install --system -e ".[dev]"
+      - name: Set up Java (Temurin 17)
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          prune-cache: true
+
+      - name: Install Dependencies
+        run: uv sync --locked --extra dev
 
       - name: Run Ruff Linter
-        run: |
-          ruff check src tests
+        run: uv run --no-sync ruff check .
+
+      - name: Check Ruff Formatting
+        run: uv run --no-sync ruff format --check .
 
       - name: Run Unit Tests with Pytest
-        run: |
-          pytest tests/ -v
+        run: uv run --no-sync pytest tests/ -v
 
       - name: Setup Databricks CLI
-        uses: databricks/setup-cli@main
+        if: ${{ env._CHECK_DATABRICKS_HOST != '' && (env._CHECK_DATABRICKS_TOKEN != '' || (env._CHECK_DATABRICKS_CLIENT_ID != '' && env._CHECK_DATABRICKS_CLIENT_SECRET != '')) }}
+        uses: databricks/setup-cli@2da6132749245fbffb3c10d57cec219de3669967 # v1.26.0
 
-      - name: Validate Databricks Asset Bundle (Dev)
-        run: |
-          databricks bundle validate -t dev
+      - name: Validate Databricks Asset Bundle (Dev, OAuth Service Principal)
+        if: ${{ env._CHECK_DATABRICKS_HOST != '' && env._CHECK_DATABRICKS_CLIENT_ID != '' && env._CHECK_DATABRICKS_CLIENT_SECRET != '' }}
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ""
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+        run: databricks bundle validate --strict -t dev
+
+      - name: Validate Databricks Asset Bundle (Dev, PAT)
+        if: ${{ env._CHECK_DATABRICKS_HOST != '' && env._CHECK_DATABRICKS_TOKEN != '' && (env._CHECK_DATABRICKS_CLIENT_ID == '' || env._CHECK_DATABRICKS_CLIENT_SECRET == '') }}
         env:
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+          DATABRICKS_CLIENT_ID: ""
+          DATABRICKS_CLIENT_SECRET: ""
+        run: databricks bundle validate --strict -t dev
 
   deploy_prod:
     name: Deploy Bundle to Production
     needs: validate_and_test
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        if: ${{ env.DATABRICKS_HOST != '' && (env.DATABRICKS_TOKEN != '' || (env.DATABRICKS_CLIENT_ID != '' && env.DATABRICKS_CLIENT_SECRET != '')) }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Databricks CLI
-        uses: databricks/setup-cli@main
+        if: ${{ env.DATABRICKS_HOST != '' && (env.DATABRICKS_TOKEN != '' || (env.DATABRICKS_CLIENT_ID != '' && env.DATABRICKS_CLIENT_SECRET != '')) }}
+        uses: databricks/setup-cli@2da6132749245fbffb3c10d57cec219de3669967 # v1.26.0
 
-      - name: Deploy Bundle to Production
-        run: |
-          databricks bundle deploy -t prod
+      - name: Set up uv and Python 3.12
+        if: ${{ env.DATABRICKS_HOST != '' && (env.DATABRICKS_TOKEN != '' || (env.DATABRICKS_CLIENT_ID != '' && env.DATABRICKS_CLIENT_SECRET != '')) }}
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          prune-cache: true
+
+      - name: Validate & Deploy Bundle to Production (OAuth Service Principal)
+        if: ${{ env.DATABRICKS_HOST != '' && env.DATABRICKS_CLIENT_ID != '' && env.DATABRICKS_CLIENT_SECRET != '' }}
         env:
-          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
-          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
-          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+          DATABRICKS_TOKEN: ""
+        run: |
+          databricks bundle validate --strict -t prod
+          databricks bundle deploy -t prod
+
+      - name: Validate & Deploy Bundle to Production (PAT)
+        if: ${{ env.DATABRICKS_HOST != '' && env.DATABRICKS_TOKEN != '' && (env.DATABRICKS_CLIENT_ID == '' || env.DATABRICKS_CLIENT_SECRET == '') }}
+        env:
+          DATABRICKS_CLIENT_ID: ""
+          DATABRICKS_CLIENT_SECRET: ""
+        run: |
+          databricks bundle validate --strict -t prod
+          databricks bundle deploy -t prod
+
+      - name: Skip Production Deployment (Missing Credentials)
+        if: ${{ env.DATABRICKS_HOST == '' || (env.DATABRICKS_TOKEN == '' && (env.DATABRICKS_CLIENT_ID == '' || env.DATABRICKS_CLIENT_SECRET == '')) }}
+        run: echo "Skipping production bundle deployment because Databricks workspace credentials are not configured."
