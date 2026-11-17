@@ -5,6 +5,7 @@ resources:
       name: "insureops_medallion_pipeline"
       catalog: ${var.catalog}
       schema: ${var.schema}
+      root_path: ..
       serverless: true
 
       event_log:
@@ -17,5 +18,4 @@ resources:
             path: ../src/pipelines/sdp_medallion.py
 
       configuration:
-        bundle.source: ${workspace.file_path}
         volume_path: "/Volumes/${var.catalog}/${var.schema}/raw_landing"

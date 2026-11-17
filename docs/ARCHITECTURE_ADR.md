@@ -1,6 +1,6 @@
 # Architecture decision records (ADR): InsureOps Lakehouse
 
-Status baseline: Branch `feat/insureops-v2` (Milestone 1 verified on `dev`; `M2 to M7` deliverables remain `Planned`). Decisions below record verified M1 platform constraints alongside target architecture (`ADR 001` to `ADR 004`).
+Status baseline: Branch `feat/insureops-v2` (Milestones 1 to 2 verified on `dev`; `M3 to M7` deliverables remain `Planned`). Decisions below record verified M1 to M2 platform constraints alongside target architecture (`ADR 001` to `ADR 005`).
 
 ## ADR 001: Open-weight vs. closed-weight model evaluation on Foundation Model APIs
 

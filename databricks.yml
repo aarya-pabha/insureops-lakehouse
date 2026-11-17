@@ -24,7 +24,7 @@ include:
   - "resources/schemas_and_volumes.yml"
   - "*.local.yml"
   # Milestone-gated resource configs (uncomment as each milestone lands):
-  # - "resources/medallion_pipeline.pipeline.yml"     # M2: Lakeflow SDP & Auto CDC
+  - "resources/medallion_pipeline.pipeline.yml"     # M2: Lakeflow SDP & Auto CDC
   # - "resources/insureops_orchestrator.job.yml"       # M3: AI SQL extraction, reconciliation & Gold workflow
   # - "resources/underwriting_dashboard.dashboard.yml" # M6: AI/BI Lakeview executive dashboard
 

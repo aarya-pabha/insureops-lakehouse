@@ -18,7 +18,7 @@ COMMA_DEC_BODY_PATTERN = r"\d+,\d{1,2}"
 
 _PRE_QUANTIZE_LIMIT = MAX_DECIMAL_12_2 + Decimal("1")
 _NULL_SENTINELS = frozenset({"", "n/a", "null", "none", "-", "--"})
-_TRIM_CHARS = " \t\n\x0b\f\r\u00a0"
+TRIM_CHARS = " \t\n\x0b\f\r\u00a0"
 
 _US_BODY_RE = re.compile(US_NUMERIC_BODY_PATTERN)
 _COMMA_DEC_BODY_RE = re.compile(COMMA_DEC_BODY_PATTERN)
@@ -42,7 +42,7 @@ def _finalize_decimal(val: Decimal) -> Decimal | None:
 
 def _parse_currency_str(raw: str) -> Decimal | None:
     """Normalize messy formatted currency strings into quantized DECIMAL(12, 2) or None."""
-    s = raw.strip(_TRIM_CHARS)
+    s = raw.strip(TRIM_CHARS)
     if s.lower() in _NULL_SENTINELS:
         return None
 
@@ -51,18 +51,18 @@ def _parse_currency_str(raw: str) -> Decimal | None:
     if s.startswith("(") and s.endswith(")"):
         was_paren = True
         is_negative = True
-        s = s[1:-1].strip(_TRIM_CHARS)
+        s = s[1:-1].strip(TRIM_CHARS)
         if s.startswith(("(", "-")) or s.endswith(")"):
             return None
     elif s.startswith("-"):
         is_negative = True
-        s = s[1:].lstrip(_TRIM_CHARS)
+        s = s[1:].lstrip(TRIM_CHARS)
 
     if s[:1] in "$€£":
-        s = s[1:].lstrip(_TRIM_CHARS)
+        s = s[1:].lstrip(TRIM_CHARS)
     if not was_paren and not is_negative and s.startswith("-"):
         is_negative = True
-        s = s[1:].lstrip(_TRIM_CHARS)
+        s = s[1:].lstrip(TRIM_CHARS)
 
     if _US_BODY_RE.fullmatch(s):
         num_str = s.replace(",", "")
@@ -105,7 +105,7 @@ def _currency_to_decimal_col(
     else:
         body = rf"(?:{US_NUMERIC_BODY_PATTERN}|{COMMA_DEC_BODY_PATTERN})"
         # Use linear-time btrim and linear regex passes to prevent ReDoS and Catalyst bloat.
-        trimmed = F.btrim(col_ref.cast("string"), F.lit(_TRIM_CHARS))
+        trimmed = F.btrim(col_ref.cast("string"), F.lit(TRIM_CHARS))
         no_pos_sym = F.regexp_replace(trimmed, rf"^[$€£][\s\u00a0]*({body})$", "$1")
         no_minus = F.regexp_replace(
             no_pos_sym,
