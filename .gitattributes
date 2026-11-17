@@ -4,3 +4,4 @@
 *.pdf binary
 *.png binary
 *.parquet binary
+graphify-out/graph.json merge=graphify

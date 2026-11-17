@@ -1,0 +1,8 @@
+# Copy to databricks.local.yml (gitignored) so the Databricks IDE extension can resolve workspace hosts.
+targets:
+  dev:
+    workspace:
+      host: https://<workspace-id>.<shard>.azuredatabricks.net
+  prod:
+    workspace:
+      host: https://<workspace-id>.<shard>.azuredatabricks.net

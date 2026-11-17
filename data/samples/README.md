@@ -12,7 +12,7 @@ data/samples/
 ├── sov_assets/
 │   └── sov_schedule.csv             # 18 Statement of Values asset locations (Bldg, Contents, BI)
 ├── loss_runs/                       # 4 synthetic carrier loss run PDFs (ai_parse_document + ai_extract v2.1)
-├── broker_emails/                   # 6 broker email .txt files (ai_classify routing)
+├── broker_emails/                   # 8 balanced broker email .txt files (ai_classify routing)
 └── guidelines/                      # 4 underwriting guideline .md manuals (chunked and embedded for RAG)
 ```
 

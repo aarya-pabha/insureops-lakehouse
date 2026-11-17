@@ -1,6 +1,6 @@
 # Architecture decision records (ADR): InsureOps Lakehouse
 
-Status baseline: Branch `feat/insureops-v2` (Pre-Milestone 1). Decisions below document the target v2 architecture (`Planned [M2 to M7]`) before implementation begins.
+Status baseline: Branch `feat/insureops-v2` (Milestone 1 verified on `dev`; `M2 to M7` deliverables remain `Planned`). Decisions below record verified M1 platform constraints alongside target architecture (`ADR 001` to `ADR 004`).
 
 ## ADR 001: Open-weight vs. closed-weight model evaluation on Foundation Model APIs
 
@@ -70,3 +70,22 @@ Interactive analyst reviews and batch reconciliation jobs can collide under Delt
 
 - Eliminates concurrent-write corruption between nightly jobs and interactive reviews and keeps idle cloud billing near `$0/hr`.
 - Leaves `docs/reference_sql/enterprise_finops_reference.sql` unexecuted outside `src/setup/sql/` so account-level billing patterns stay documented without breaking `dev` deployments.
+
+## ADR 005: Default Storage catalogs, Spark 4.3 ANSI DECIMAL(12, 2), and verified ABAC path
+
+- **Status:** Accepted (Verified live in M1)
+
+### Context
+
+Probing the Azure Databricks student `dev` workspace surfaced three platform behaviors: (1) the metastore enforces Unity Catalog **Default Storage** (`Client.catalogs.create` without `storage_root` fails unless created with Default Storage in Catalog Explorer UI or SQL); (2) Spark `4.3` defaults `spark.sql.ansi.enabled = true`, causing standard `.cast(...)` on malformed strings or overflows to fail pipelines and `F.round` on strings to convert via binary `DOUBLE`; and (3) Account Admin is unavailable, requiring verification of whether Workspace Admin can create governed tags and `CREATE POLICY`.
+
+### Decision
+
+1. **Workspace bootstrap (`scripts/probe_workspace.py`, Catalog Explorer UI):** Provision `insureops_dev` on Default Storage via Catalog Explorer UI (or SQL `CREATE CATALOG IF NOT EXISTS`), verify `AI Prep Search` Preview and Foundation Model endpoint readiness before deploying jobs, and keep DABs parameterized via `${var.catalog}.${var.schema}`.
+2. **ANSI-safe monetary precision (`src/common/financials.py`):** Standardize monetary parsing on `DecimalType(12, 2)` and `ROUND_HALF_UP`, normalizing currency strings via compact linear regex passes and casting once directly via `Column.try_cast(DecimalType(12, 2))` so Spark avoids binary `DOUBLE` drift and two-step double-rounding near boundary decimals.
+3. **Confirmed Milestone 6 security mode:** Live SQL validation of `CREATE GOVERNED TAG` and `CREATE POLICY ... TO account users EXCEPT ampabha@iu.edu` succeeded on `insureops_dev`, locking Milestone 6 to the full `ABAC_POLICY` architecture inside `02_uc_abac_governance.sql`.
+
+### Consequences
+
+- Unstructured landing storage (`/Volumes/insureops_dev/underwriting/raw_landing`) operates smoothly on Serverless compute without configuring external ADLS permissions per catalog, while requiring Serverless compute for Default Storage assets.
+- Future Silver/Gold monetary tables stay free of floating-point drift and ANSI cast crashes, and Milestone 6 governance can enforce policy-driven masking and EU row filtering without static per-table fallbacks.

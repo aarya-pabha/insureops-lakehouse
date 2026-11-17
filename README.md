@@ -2,9 +2,9 @@
 
 Commercial underwriting data engineering and generative AI platform built on Azure Databricks, currently being rebuilt cleanly on branch `feat/insureops-v2` across incremental learning milestones.
 
-## Repository status (Pre-Milestone 1)
+## Repository status (Milestone 1 Complete)
 
-Legacy starter stubs from initial commit `c5d8777` have been removed on `feat/insureops-v2`. Pre-Milestone 1 Python `3.12` packaging (`pyproject.toml`, `uv.lock`, `.python-version`, with `fpdf2` in `[dev]`), LF line-ending rules (`.gitattributes`), GitHub CI and templates (`.github/workflows/deploy_bundle.yml`, `.github/dependabot.yml`, `.github/pull_request_template.md`), local PySpark fixture and smoke tests (`tests/conftest.py`, `tests/test_environment.py`), and DABs configuration cleanup (`databricks.yml`, `resources/*.yml`) are already updated and verified at Pre-Milestone 1. Application modules under `src/` and Milestone 1 through Milestone 7 deliverables below remain `Planned` until built incrementally.
+Legacy starter stubs from initial commit `c5d8777` are removed on `feat/insureops-v2`, and Milestone 1 foundations are live and tested: Python `3.12` packaging (`pyproject.toml`, `uv.lock`, `.python-version`, `fpdf2` in `[dev]`), LF line-ending hygiene (`.gitattributes`), GitHub CI templates (`.github/workflows/deploy_bundle.yml`), offline PySpark `4.3` ANSI tests (`tests/conftest.py`, `tests/test_environment.py`, `tests/test_financials.py`, `tests/test_m1_scripts.py`), workspace capability probing and SQL tooling (`scripts/probe_workspace.py`, `scripts/deploy_sql.py`, `scripts/upload_samples.py`), shared `DECIMAL(12, 2)` parsing (`src/common/financials.py`), seeded synthetic fixtures (`data/generate_samples.py`), DABs Volume provisioning (`insureops_dev.underwriting.raw_landing` with `19` uploaded files), and verified Unity Catalog `CREATE GOVERNED TAG` + `CREATE POLICY` privileges on `insureops_dev`. Milestone 2 through Milestone 7 deliverables below remain `Planned` until built incrementally.
 
 ## 1. Planned architecture overview
 
@@ -24,14 +24,14 @@ The v2 architecture targets four core Databricks capabilities:
 
 ## 3. Current vs. planned repository layout
 
-Repository files currently on disk at Pre-Milestone 1:
+Repository files currently on disk at Milestone 1:
 
 ```text
 insureops-lakehouse/
 ├── .github/
-│   ├── workflows/deploy_bundle.yml       # Python 3.12, Temurin JDK 17, and uv CI workflow (verified Pre-M1)
-│   ├── dependabot.yml                    # Weekly uv and GitHub Actions dependency updates (verified Pre-M1)
-│   └── pull_request_template.md          # Lint, test, bundle, and catalog-isolation PR checklist (verified Pre-M1)
+│   ├── workflows/deploy_bundle.yml       # Python 3.12, Temurin JDK 17, and uv CI workflow
+│   ├── dependabot.yml                    # Weekly uv and GitHub Actions dependency updates
+│   └── pull_request_template.md          # Lint, test, bundle, and catalog-isolation PR checklist
 ├── .gitattributes                        # LF line endings across source/docs (CRLF for *.ps1)
 ├── .gitignore
 ├── .python-version                       # Pinned Python 3.12 version for uv and local tooling
@@ -44,17 +44,28 @@ insureops-lakehouse/
 │   ├── medallion_pipeline.pipeline.yml
 │   ├── insureops_orchestrator.job.yml
 │   └── underwriting_dashboard.dashboard.yml
-├── data/samples/README.md                # Sample fixture volume upload guide
+├── data/
+│   ├── generate_samples.py               # Deterministic seed=42 CSV, fpdf2 PDF, email, and guideline generator
+│   └── samples/README.md                 # Sample fixture volume upload guide
 ├── docs/
 │   ├── ARCHITECTURE_ADR.md
 │   └── DATA_DICTIONARY.md
-├── src/                                  # Package placeholders (implemented across M1 to M7)
+├── scripts/
+│   ├── deploy_sql.py                     # Safe ${var} template renderer, $$ splitter, and SQL polling runner
+│   ├── probe_workspace.py                # Pre-flight capability probe (warehouse, endpoints, AI SQL, catalogs)
+│   └── upload_samples.py                 # Subdirectory uploader to /Volumes/{catalog}/{schema}/{volume}
+├── src/
+│   └── common/
+│       ├── __init__.py
+│       └── financials.py                 # Shared DECIMAL(12, 2) scalar and Spark 4.3 ANSI Column money helpers
 └── tests/
-    ├── conftest.py                       # Strict offline local[1] PySpark 4.x fixture (verified Pre-M1)
-    └── test_environment.py               # Python 3.12, databricks-connect isolation, and Decimal smoke tests
+    ├── conftest.py                       # Strict offline local[1] PySpark 4.x fixture
+    ├── test_environment.py               # Python 3.12, databricks-connect isolation, and Decimal smoke tests
+    ├── test_financials.py                # Offline scalar and Spark 4.3 ANSI DECIMAL(12, 2) tests (83 cases)
+    └── test_m1_scripts.py                # Operator script, sample determinism, and Volume upload tests (23 cases)
 ```
 
-Planned implementation directories will be populated incrementally across Milestones 1 through 7: `src/common/` and `scripts/` (`M1`), `src/pipelines/` (`M2`), `src/jobs/` (`M3`), `src/agents/` and `data/golden/` (`M4`), `src/app/` plus `app.yaml` (`M5`), `src/setup/sql/` (`02_uc_abac_governance.sql`, `03_metric_views.sql`) and `src/bi/` (`M6`), and `04_observability.sql`, `docs/ENABLEMENT_AND_BI_GUIDE.md`, plus `docs/reference_sql/enterprise_finops_reference.sql` (`M7`).
+Remaining modules will be added incrementally across Milestones 2 through 7: `src/pipelines/` (`M2`), `src/jobs/` (`M3`), `src/agents/` and `data/golden/` (`M4`), `src/app/` plus `app.yaml` (`M5`), `src/setup/sql/` (`02_uc_abac_governance.sql`, `03_metric_views.sql`) and `src/bi/` (`M6`), and `04_observability.sql`, `docs/ENABLEMENT_AND_BI_GUIDE.md`, plus `docs/reference_sql/enterprise_finops_reference.sql` (`M7`).
 
 ## 4. Environment setup and CLI reference
 
@@ -74,17 +85,24 @@ uv run pytest tests/ -v
 
 ### Databricks Asset Bundles commands
 
-Validate and deploy Unity Catalog schemas, volumes, and milestone-gated pipelines/jobs via DABs:
+Verify workspace prerequisites (create `insureops_dev` on Default Storage in Catalog Explorer UI or pass `--storage-root`), validate and deploy schema/volume assets via DABs, and generate/upload synthetic fixtures:
 
 ```powershell
 # Authenticate interactively with dev profile
 databricks auth login --profile dev
 
+# Probe dev workspace capabilities (add --skip-sql to avoid waking a stopped SQL warehouse)
+uv run --no-sync python -m scripts.probe_workspace --profile dev --catalog insureops_dev --schema underwriting
+
 # Validate bundle config strictly for dev
 databricks bundle validate --strict -t dev --profile dev
 
-# Deploy catalog/schema/volume assets to dev (M1+)
+# Deploy underwriting schema and raw_landing volume to dev (M1+)
 databricks bundle deploy -t dev --profile dev
+
+# Generate local seeded samples and upload subdirectories to the Volume
+uv run --no-sync python -Wd -m data.generate_samples
+uv run --no-sync python -m scripts.upload_samples --profile dev --catalog insureops_dev --schema underwriting --volume raw_landing
 ```
 
 Always confirm job schedules in `dev` remain `PAUSED` (`pause_status: PAUSED`) and stop optional paid compute endpoints or apps immediately after interactive verification.

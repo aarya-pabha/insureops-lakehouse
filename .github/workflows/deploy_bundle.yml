@@ -84,26 +84,27 @@ jobs:
     name: Deploy Bundle to Production
     needs: validate_and_test
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
-      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
-      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
-      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+      _CHECK_DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      _CHECK_DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+      _CHECK_DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      _CHECK_DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
     steps:
       - name: Checkout Code
-        if: ${{ env.DATABRICKS_HOST != '' && (env.DATABRICKS_TOKEN != '' || (env.DATABRICKS_CLIENT_ID != '' && env.DATABRICKS_CLIENT_SECRET != '')) }}
+        if: ${{ env._CHECK_DATABRICKS_HOST != '' && (env._CHECK_DATABRICKS_TOKEN != '' || (env._CHECK_DATABRICKS_CLIENT_ID != '' && env._CHECK_DATABRICKS_CLIENT_SECRET != '')) }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Databricks CLI
-        if: ${{ env.DATABRICKS_HOST != '' && (env.DATABRICKS_TOKEN != '' || (env.DATABRICKS_CLIENT_ID != '' && env.DATABRICKS_CLIENT_SECRET != '')) }}
+        if: ${{ env._CHECK_DATABRICKS_HOST != '' && (env._CHECK_DATABRICKS_TOKEN != '' || (env._CHECK_DATABRICKS_CLIENT_ID != '' && env._CHECK_DATABRICKS_CLIENT_SECRET != '')) }}
         uses: databricks/setup-cli@2da6132749245fbffb3c10d57cec219de3669967 # v1.26.0
 
       - name: Set up uv and Python 3.12
-        if: ${{ env.DATABRICKS_HOST != '' && (env.DATABRICKS_TOKEN != '' || (env.DATABRICKS_CLIENT_ID != '' && env.DATABRICKS_CLIENT_SECRET != '')) }}
+        if: ${{ env._CHECK_DATABRICKS_HOST != '' && (env._CHECK_DATABRICKS_TOKEN != '' || (env._CHECK_DATABRICKS_CLIENT_ID != '' && env._CHECK_DATABRICKS_CLIENT_SECRET != '')) }}
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: "3.12"
@@ -111,22 +112,29 @@ jobs:
           prune-cache: true
 
       - name: Validate & Deploy Bundle to Production (OAuth Service Principal)
-        if: ${{ env.DATABRICKS_HOST != '' && env.DATABRICKS_CLIENT_ID != '' && env.DATABRICKS_CLIENT_SECRET != '' }}
+        if: ${{ env._CHECK_DATABRICKS_HOST != '' && env._CHECK_DATABRICKS_CLIENT_ID != '' && env._CHECK_DATABRICKS_CLIENT_SECRET != '' }}
         env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
           DATABRICKS_TOKEN: ""
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
         run: |
           databricks bundle validate --strict -t prod
+          databricks catalogs get insureops >/dev/null || { echo "Catalog 'insureops' not found. Create it in Catalog Explorer UI on Default Storage before running prod deploy."; exit 1; }
           databricks bundle deploy -t prod
 
       - name: Validate & Deploy Bundle to Production (PAT)
-        if: ${{ env.DATABRICKS_HOST != '' && env.DATABRICKS_TOKEN != '' && (env.DATABRICKS_CLIENT_ID == '' || env.DATABRICKS_CLIENT_SECRET == '') }}
+        if: ${{ env._CHECK_DATABRICKS_HOST != '' && env._CHECK_DATABRICKS_TOKEN != '' && (env._CHECK_DATABRICKS_CLIENT_ID == '' || env._CHECK_DATABRICKS_CLIENT_SECRET == '') }}
         env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
           DATABRICKS_CLIENT_ID: ""
           DATABRICKS_CLIENT_SECRET: ""
         run: |
           databricks bundle validate --strict -t prod
+          databricks catalogs get insureops >/dev/null || { echo "Catalog 'insureops' not found. Create it in Catalog Explorer UI on Default Storage before running prod deploy."; exit 1; }
           databricks bundle deploy -t prod
 
       - name: Skip Production Deployment (Missing Credentials)
-        if: ${{ env.DATABRICKS_HOST == '' || (env.DATABRICKS_TOKEN == '' && (env.DATABRICKS_CLIENT_ID == '' || env.DATABRICKS_CLIENT_SECRET == '')) }}
+        if: ${{ env._CHECK_DATABRICKS_HOST == '' || (env._CHECK_DATABRICKS_TOKEN == '' && (env._CHECK_DATABRICKS_CLIENT_ID == '' || env._CHECK_DATABRICKS_CLIENT_SECRET == '')) }}
         run: echo "Skipping production bundle deployment because Databricks workspace credentials are not configured."

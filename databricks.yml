@@ -17,10 +17,12 @@ sync:
     - docs/**
     - .github/**
     - "*.md"
-    # Note: .archify/ and graphify-out/ are already ignored via .gitignore; add scripts/** in M1.
+    - scripts/**
+    - data/**
 
 include:
   - "resources/schemas_and_volumes.yml"
+  - "*.local.yml"
   # Milestone-gated resource configs (uncomment as each milestone lands):
   # - "resources/medallion_pipeline.pipeline.yml"     # M2: Lakeflow SDP & Auto CDC
   # - "resources/insureops_orchestrator.job.yml"       # M3: AI SQL extraction, reconciliation & Gold workflow

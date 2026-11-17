@@ -61,3 +61,4 @@ docs/SKILL_GAP_AND_RESUME_MATRIX.md
 docs/databricks_learning_plan_and_resources_report.md
 docs/designs/
 docs/linkedin_databricks_certified_post.md
+*.local.yml

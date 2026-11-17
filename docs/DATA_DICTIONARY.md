@@ -2,7 +2,7 @@
 
 Catalog hierarchy, planned table contracts, governance functions, metric definitions, and Genie metadata for `${catalog}.${schema}` (`insureops_dev.underwriting` under `dev`; `insureops.underwriting` under `prod`).
 
-Status note: At Pre-Milestone 1, tables, views, functions, and metric views listed below are **Planned [M2 to M7]** and are not yet deployed.
+Status note: At Milestone 1, the Unity Catalog namespace (`insureops_dev.underwriting`) and Managed Volume (`/Volumes/insureops_dev/underwriting/raw_landing` with `19` fixtures across `policies`, `sov_assets`, `loss_runs`, `broker_emails`, and `guidelines`) are deployed on `dev`. Tables, views, functions, and metric views below remain **Planned [M2 to M7]** until built in later milestones.
 
 ## 1. Unity Catalog namespace hierarchy
 
