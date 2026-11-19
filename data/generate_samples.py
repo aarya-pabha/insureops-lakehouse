@@ -10,7 +10,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from fpdf import FPDF
-from fpdf.enums import XPos, YPos
+from fpdf.enums import TableCellFillMode, XPos, YPos
+from fpdf.fonts import FontFace
 
 FIXED_PDF_CREATED_AT = datetime(2026, 11, 1, 0, 0, 0, tzinfo=UTC)
 
@@ -42,22 +43,15 @@ SOV_HEADERS = [
     "updated_at",
 ]
 
-CLAIM_HEADERS = [
-    "claim_id",
-    "policy_id",
-    "claim_date",
-    "paid_amount",
-    "reserve_amount",
-    "incurred_amount",
-    "loss_description",
-]
-
 
 @dataclass(frozen=True)
 class _LossRunSpec:
     filename: str
     title: str
+    carrier_name: str
     quarter_label: str
+    valuation_date: str
+    headers: tuple[str, ...]
     rows: list[list[str]]
     summary_row: list[str] | None = None
     second_page_rows: list[list[str]] | None = None
@@ -526,12 +520,22 @@ class _LossRunPDF(FPDF):
             self.cell(0, 6, text=f"{self.banner_text} | Page {self.page_no()}")
 
 
-def _render_claim_table(pdf: _LossRunPDF, table_rows: list[list[str]]) -> None:
-    """Render one claims table with uniform column widths."""
+def _render_claim_table(
+    pdf: _LossRunPDF,
+    headers: tuple[str, ...],
+    table_rows: list[list[str]],
+) -> None:
+    """Render one carrier claims table with styled headings and alternating rows."""
     pdf.set_font("Helvetica", size=9)
-    with pdf.table(col_widths=(24, 24, 26, 28, 28, 30, 95)) as table:
+    headings_style = FontFace(emphasis="BOLD", fill_color=(230, 236, 245))
+    with pdf.table(
+        col_widths=(22, 22, 24, 18, 28, 28, 28, 85),
+        headings_style=headings_style,
+        cell_fill_color=(248, 250, 252),
+        cell_fill_mode=TableCellFillMode.ROWS,
+    ) as table:
         hdr = table.row()
-        for col in CLAIM_HEADERS:
+        for col in headers:
             hdr.cell(col)
         for row_vals in table_rows:
             row = table.row()
@@ -540,7 +544,7 @@ def _render_claim_table(pdf: _LossRunPDF, table_rows: list[list[str]]) -> None:
 
 
 def _write_loss_run_pdf(output_dir: Path, spec: _LossRunSpec) -> Path:
-    """Render a deterministic Loss Run PDF from an explicit quarter spec."""
+    """Render a deterministic Loss Run PDF from an explicit carrier quarter spec."""
     pdf = _LossRunPDF(banner_text=spec.confidential_banner)
     pdf.add_page()
     pdf.set_font("Helvetica", style="B", size=14)
@@ -549,7 +553,10 @@ def _write_loss_run_pdf(output_dir: Path, spec: _LossRunSpec) -> Path:
     pdf.cell(
         0,
         7,
-        text=f"Valuation Period: {spec.quarter_label}",
+        text=(
+            f"Carrier / TPA: {spec.carrier_name} | "
+            f"Valuation Period: {spec.quarter_label} | Valued As Of: {spec.valuation_date}"
+        ),
         new_x=XPos.LMARGIN,
         new_y=YPos.NEXT,
     )
@@ -558,7 +565,7 @@ def _write_loss_run_pdf(output_dir: Path, spec: _LossRunSpec) -> Path:
     rows = list(spec.rows)
     if spec.summary_row is not None:
         rows.append(spec.summary_row)
-    _render_claim_table(pdf, rows)
+    _render_claim_table(pdf, spec.headers, rows)
 
     if spec.second_page_rows:
         pdf.add_page()
@@ -566,12 +573,12 @@ def _write_loss_run_pdf(output_dir: Path, spec: _LossRunSpec) -> Path:
         pdf.cell(
             0,
             8,
-            text=f"{spec.title} (Continued)",
+            text=f"{spec.title} (Continued) | Valued As Of: {spec.valuation_date}",
             new_x=XPos.LMARGIN,
             new_y=YPos.NEXT,
         )
         pdf.ln(2)
-        _render_claim_table(pdf, spec.second_page_rows)
+        _render_claim_table(pdf, spec.headers, spec.second_page_rows)
 
     path = output_dir / spec.filename
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -580,17 +587,30 @@ def _write_loss_run_pdf(output_dir: Path, spec: _LossRunSpec) -> Path:
 
 
 def _build_loss_runs(output_dir: Path) -> list[Path]:
-    """Generate the 4 quarterly Loss Run PDFs covering CLM-9001..CLM-9010."""
+    """Generate the 4 varied-layout carrier Loss Run PDFs covering CLM-9001..CLM-9010."""
     specs = [
         _LossRunSpec(
             filename="loss_run_q1_2026.pdf",
             title="Commercial Casualty Loss Run Report - Q1 2026",
+            carrier_name="Liberty Commercial Casualty Syndicate",
             quarter_label="2026-01-01 to 2026-03-31",
+            valuation_date="2026-03-31",
+            headers=(
+                "Claim No.",
+                "Policy No.",
+                "Date of Loss",
+                "Claim Status",
+                "Paid Indemnity",
+                "Case Reserve",
+                "Total Incurred",
+                "Loss Description",
+            ),
             rows=[
                 [
                     "CLM-9001",
                     "POL-1004",
                     "2026-02-14",
+                    "Open",
                     "$12,000.00",
                     "$8,000.00",
                     "$20,000.00",
@@ -600,6 +620,7 @@ def _build_loss_runs(output_dir: Path) -> list[Path]:
                     "CLM-9002",
                     "POL-1004",
                     "2026-03-08",
+                    "Closed",
                     "$8,500.00",
                     "$0.00",
                     "$8,500.00",
@@ -610,12 +631,25 @@ def _build_loss_runs(output_dir: Path) -> list[Path]:
         _LossRunSpec(
             filename="loss_run_q2_2026.pdf",
             title="Carrier Property & Casualty Loss Bordereaux - Q2 2026",
+            carrier_name="Allianz Global Corporate & Specialty SE",
             quarter_label="2026-04-01 to 2026-06-30",
+            valuation_date="2026-06-30",
+            headers=(
+                "File Ref",
+                "Policy Number",
+                "Accident Date",
+                "Status",
+                "Paid to Date",
+                "O/S Reserve",
+                "Gross Incurred",
+                "Cause of Loss & Notes",
+            ),
             rows=[
                 [
                     "CLM-9003",
                     "POL-1001",
                     "2026-04-19",
+                    "Open",
                     "$25,000.00",
                     "$15,000.00",
                     "$40,000.00",
@@ -625,6 +659,7 @@ def _build_loss_runs(output_dir: Path) -> list[Path]:
                     "CLM-9004",
                     "POL-1002",
                     "2026-05-22",
+                    "Open",
                     "$15,000.00",
                     "$10,000.00",
                     "$30,000.00",
@@ -633,6 +668,7 @@ def _build_loss_runs(output_dir: Path) -> list[Path]:
             ],
             summary_row=[
                 "TOTAL (Q2 Report)",
+                "-",
                 "-",
                 "-",
                 "$40,000.00",
@@ -644,13 +680,26 @@ def _build_loss_runs(output_dir: Path) -> list[Path]:
         _LossRunSpec(
             filename="loss_run_q3_2026.pdf",
             title="European & Cyber Loss Run Statement - Q3 2026",
+            carrier_name="Hiscox European & Cyber Underwriters",
             quarter_label="2026-07-01 to 2026-09-30",
+            valuation_date="2026-09-30",
             confidential_banner="CONFIDENTIAL UNDERWRITING AUDIT - DO NOT DISTRIBUTE",
+            headers=(
+                "Claim Ref",
+                "Policy ID",
+                "Loss Date - DOL",
+                "Status",
+                "Indemnity Paid",
+                "Outstanding Reserve",
+                "Incurred Total",
+                "Incident Summary",
+            ),
             rows=[
                 [
                     "CLM-9005",
                     "POL-1005",
                     "2026-07-11",
+                    "Open",
                     "$4,200.50",
                     "$1,799.50",
                     "$6,000.00",
@@ -660,6 +709,7 @@ def _build_loss_runs(output_dir: Path) -> list[Path]:
                     "CLM-9006",
                     "POL-1006",
                     "2026-08-03",
+                    "Open",
                     "€10,000.00",
                     "€2,500.00",
                     "€12,500.00",
@@ -671,6 +721,7 @@ def _build_loss_runs(output_dir: Path) -> list[Path]:
                     "CLM-9007",
                     "POL-1008",
                     "2026-09-09",
+                    "CWP",
                     "$0.00",
                     "$0.00",
                     "$0.00",
@@ -681,12 +732,25 @@ def _build_loss_runs(output_dir: Path) -> list[Path]:
         _LossRunSpec(
             filename="loss_run_q4_2026.pdf",
             title="Year-End Supplemental Loss Run - Q4 2026",
+            carrier_name="Zurich Commercial Lines & Specialty",
             quarter_label="2026-10-01 to 2026-10-31",
+            valuation_date="2026-10-31",
+            headers=(
+                "Claim #",
+                "Binder / Policy",
+                "DOL",
+                "Status",
+                "Net Paid",
+                "Open Reserve",
+                "Total Incurred",
+                "Adjuster Remarks",
+            ),
             rows=[
                 [
                     "CLM-9008",
                     "POL-1011",
                     "2026-10-04",
+                    "Open",
                     "€7,500.00",
                     "€2,500.00",
                     "€10,000.00",
@@ -696,6 +760,7 @@ def _build_loss_runs(output_dir: Path) -> list[Path]:
                     "CLM-9009",
                     "POL-1007",
                     "2026-10-10",
+                    "Reopened",
                     "-$500.00",
                     "$2,000.00",
                     "$1,500.00",
@@ -705,6 +770,7 @@ def _build_loss_runs(output_dir: Path) -> list[Path]:
                     "CLM-9010",
                     "POL-9999",
                     "2026-10-12",
+                    "Open",
                     "$3,200.00",
                     "$1,800.00",
                     "$5,000.00",
@@ -717,91 +783,173 @@ def _build_loss_runs(output_dir: Path) -> list[Path]:
 
 
 def _build_broker_emails() -> dict[str, str]:
-    """Return 8 balanced plain-text broker emails (2 per class, zero filename leakage)."""
+    """Return 8 realistic multi-paragraph broker email threads (2 per class)."""
+    footer = (
+        "\nBrokerage Regulatory Footer: Regulated commercial intermediary correspondence. "
+        "Confidential and intended solely for named underwriting recipients.\n"
+    )
     return {
         "email_01.txt": (
             "From: Luc Moreau <luc.moreau@seine-risk.fr>\n"
+            "To: InsureOps Commercial Underwriting Desk <intake@insureops-uw.eu>\n"
             "Date: 2026-10-15\n"
-            "Subject: Policy POL-1002 Schedule Update (France Logistics)\n\n"
+            "Subject: Re: Policy POL-1002 Mid-Term Endorsement Request (Paris Logistics)\n\n"
             "Bonjour Underwriting Team,\n\n"
-            "For Societe Generale de Fret under POL-1002, please update the mid-term coverage "
-            "terms effective 2026-10-15 to increase the occurrence limit to EUR 1,000,000.00 "
-            "with adjusted premium EUR 104,500.00 reflecting the added Paris storage bay.\n\n"
-            "Regards,\nLuc Moreau\n"
+            "Following our endorsement call this morning, please issue mid-term Endorsement #02 "
+            "on POL-1002 for Societe Generale de Fret effective 2026-10-15. The insured completed "
+            "the cold-chain bay expansion in Paris and needs the occurrence limit raised to EUR "
+            "1,000,000.00 with adjusted annual written premium of EUR 104,500.00.\n\n"
+            "Updated fire-sprinkler inspection certificates for the added bay are attached in the "
+            "broker portal for your endorsement file.\n\n"
+            "--- Original Message ---\n"
+            "From: InsureOps Policy Servicing <servicing@insureops-uw.eu>\n"
+            "Sent: 2026-10-14 16:40 CET\n"
+            "Subject: Policy POL-1002 Endorsement Requirements\n\n"
+            "Luc, confirm the exact effective date and amended limit/premium figures so we can "
+            "bind the mid-term coverage modification endorsement tomorrow.\n\n"
+            "Regards,\nLuc Moreau\nDirect: +33 1 42 68 55 10" + footer
         ),
         "email_02.txt": (
             "From: Nadia Patel <npatel@atlantic-wholesale.com>\n"
+            "To: InsureOps Commercial Underwriting Desk <intake@insureops-uw.eu>\n"
             "Date: Oct 14, 2026\n"
-            "Subject: Prospective Commercial Property Account - Baltic Cold Chain\n\n"
-            "Hello,\n\n"
-            "We have a prospective manufacturing client looking to bind primary property "
-            "capacity starting Nov 1, 2026 with a requested $2,200,000.00 limit across two "
-            "new facilities in Hamburg. Attached SOV schedule follows tomorrow. Can your desk "
-            "quote primary terms?\n\n"
-            "Best,\nNadia Patel\n"
+            "Subject: New Submission: Prospective Commercial Property - Baltic Cold Chain\n\n"
+            "Hello Underwriting Intake Team,\n\n"
+            "We are marketing a brand-new commercial property account for Baltic Cold Chain "
+            "GmbH targeting Nov 1, 2026 inception. The prospect requests USD 2,200,000.00 "
+            "primary limit across two newly leased Hamburg facilities (Tilt-up concrete "
+            "construction, wet sprinklered, 2022 build).\n\n"
+            "Their ACORD 125/140 intake forms and initial SOV workbook follow tomorrow. Could "
+            "your senior property desk assign an account ID and issue indicative new-business "
+            "quote terms?\n\n"
+            "--- Original Message ---\n"
+            "From: Hamburg Logistics Risk Officer <risk@baltic-cold.de>\n"
+            "Sent: Oct 13, 2026 11:15 CET\n"
+            "Subject: Authorization to Submit New Property Placement\n\n"
+            "Nadia, please market our new Hamburg warehouse schedules for primary property "
+            "placement starting November 1.\n\n"
+            "Best,\nNadia Patel\nDirect: +1 212 555 0148" + footer
         ),
         "email_03.txt": (
             "From: Luc Moreau <luc.moreau@seine-risk.fr>\n"
+            "To: InsureOps Commercial Underwriting Desk <intake@insureops-uw.eu>\n"
             "Date: 2026-05-24\n"
-            "Subject: Reserve Variance Notice on POL-1002 Loss File CLM-9004\n\n"
+            "Subject: Re: Reserve Variance Notice on POL-1002 Loss File CLM-9004\n\n"
             "Team,\n\n"
-            "Following our call regarding warehouse fire CLM-9004 on POL-1002, the TPA loss "
-            "run shows $15,000.00 paid and $10,000.00 reserve against $30,000.00 incurred. "
-            "We are disputing the $5,000.00 unallocated adjuster fee listed on the bordereaux.\n\n"
-            "Thanks,\nLuc\n"
+            "Following review of the carrier Q2 bordereaux on POL-1002, TPA claim CLM-9004 "
+            "(warehouse forklift fire on 2026-05-22) prints USD 15,000.00 paid indemnity and "
+            "USD 10,000.00 case reserve against USD 30,000.00 gross incurred. The USD 5,000.00 "
+            "delta reflects an unallocated adjuster expense line.\n\n"
+            "Please route CLM-9004 into claims reconciliation quarantine while the TPA adjusts "
+            "the claim ledger to split paid ALAE cleanly.\n\n"
+            "--- Original Message ---\n"
+            "From: TPA Claims Reporting <claims@allianz-tpa.example>\n"
+            "Sent: 2026-05-23 09:05 CET\n"
+            "Subject: CLM-9004 Initial Loss Ledger Posted\n\n"
+            "Loss notice posted for CLM-9004 under POL-1002; adjuster inspection report queued "
+            "for carrier reserve confirmation.\n\n"
+            "Thanks,\nLuc Moreau\nDirect: +33 1 42 68 55 10" + footer
         ),
         "email_04.txt": (
             "From: Klara Weber <klara.weber@nordic-broker.de>\n"
+            "To: InsureOps Commercial Underwriting Desk <intake@insureops-uw.eu>\n"
             "Date: 2026-10-18\n"
-            "Subject: Upcoming 2027 Pricing Discussion for POL-1001 (EU-DE)\n\n"
+            "Subject: Re: Upcoming 2027 Renewal Pricing Discussion for POL-1001 (EU-DE)\n\n"
             "Dear Underwriter,\n\n"
-            "Muller Logistik GmbH's annual term on POL-1001 expires shortly. Despite the single "
-            "April roof loss that was quickly reserved, the client installed automated storm "
-            "sensors and requests renewal pricing options at current $2,500,000.00 limit.\n\n"
-            "Best regards,\nKlara Weber\n"
+            "Muller Logistik GmbH's annual commercial property policy POL-1001 approaches "
+            "expiration, and we are preparing the 2027 renewal package at the existing USD "
+            "2,500,000.00 limit. The insured upgraded roof drainage and automated storm sensors "
+            "across both Munich and Hamburg depots this quarter.\n\n"
+            "Can you share indicative renewal pricing tiers and whether the updated protection "
+            "measures qualify for a renewal rate credit ahead of term expiry?\n\n"
+            "--- Original Message ---\n"
+            "From: Klara Weber <klara.weber@nordic-broker.de>\n"
+            "Sent: 2026-10-10 14:20 CET\n"
+            "Subject: Pre-Renewal Engineering Questionnaire - POL-1001\n\n"
+            "Attached are updated COPE protection logs to support upcoming 2027 renewal pricing "
+            "benchmarking for POL-1001.\n\n"
+            "Best regards,\nKlara Weber\nDirect: +49 89 555 0192" + footer
         ),
         "email_05.txt": (
             "From: Lukas Hartmann <lhartmann@munich-cover.de>\n"
+            "To: InsureOps Commercial Underwriting Desk <intake@insureops-uw.eu>\n"
             "Date: 16/10/2026\n"
-            "Subject: Mid-Term Cancellation Confirmation - POL-1011\n\n"
+            "Subject: Re: Mid-Term Policy Cancellation Endorsement - POL-1011\n\n"
             "Hello Team,\n\n"
-            "Please process the mid-term policy termination for Bavaria Pharma Logistics GmbH "
-            "(POL-1011) effective 2026-10-16 following their entity consolidation. Note that "
-            "covered transit loss CLM-9008 occurred on 2026-10-04 before cancellation.\n\n"
-            "Regards,\nLukas Hartmann\n"
+            "Please process the signed mid-term cancellation endorsement (op = DELETE) for "
+            "Bavaria Pharma Logistics GmbH under POL-1011 effective 2026-10-16 following entity "
+            "consolidation into their parent master program.\n\n"
+            "As documented on the cancellation schedule, pre-cancellation transit loss CLM-9008 "
+            "occurred on 2026-10-04 and remains covered prior to the 2026-10-16 termination.\n\n"
+            "--- Original Message ---\n"
+            "From: Bavaria Pharma Treasury <treasury@bavariapharma.de>\n"
+            "Sent: 15/10/2026 17:30 CET\n"
+            "Subject: Signed Policy Cancellation Request for POL-1011\n\n"
+            "Lukas, attached is the signed ACORD cancellation endorsement terminating POL-1011 "
+            "effective October 16.\n\n"
+            "Regards,\nLukas Hartmann\nDirect: +49 89 555 0134" + footer
         ),
         "email_06.txt": (
             "From: Rachel Green <rgreen@liberty-brokers.com>\n"
+            "To: InsureOps Commercial Underwriting Desk <intake@insureops-uw.eu>\n"
             "Date: 14/03/2026\n"
-            "Subject: Urgent FNOL Alert - Queens Dock Incident (POL-1004)\n\n"
-            "Please open file for CLM-9001 on POL-1004. Driver injured at Queens warehouse dock "
-            "on 14/02/2026; initial medical billing $12,000.00 paid, $8,000.00 reserve.\n"
+            "Subject: Re: Urgent FNOL Alert - Queens Dock Injury Claim CLM-9001 (POL-1004)\n\n"
+            "Claims & Underwriting Desk,\n\n"
+            "Please confirm claim file CLM-9001 is open under POL-1004 for the loading dock slip "
+            "and fall incident at Hudson Freight's Queens warehouse on 14/02/2026. Updated TPA "
+            "billing stands at USD 12,000.00 paid indemnity and USD 8,000.00 case reserve.\n\n"
+            "Defense counsel has been assigned and subrogation against the ramp contractor is "
+            "under investigation.\n\n"
+            "--- Original Message ---\n"
+            "From: Hudson Freight Safety <ehs@hudsonfreight.com>\n"
+            "Sent: 14/02/2026 18:10 EST\n"
+            "Subject: Initial Incident Report - Queens Loading Bay\n\n"
+            "Rachel, an injured contractor was transported from Dock 4 today; please file an "
+            "urgent First Notice of Loss under our GL policy POL-1004.\n\n"
+            "Regards,\nRachel Green\nDirect: +1 212 555 0177" + footer
         ),
         "email_07.txt": (
             "From: Camille Laurent <claurent@rhone-assur.fr>\n"
+            "To: InsureOps Commercial Underwriting Desk <intake@insureops-uw.eu>\n"
             "Date: Oct 17, 2026\n"
-            "Subject: Intake Request for European Logistics Fleet & Depot Package\n\n"
+            "Subject: New Business Submission: European Logistics Fleet & Cyber Package\n\n"
             "Hello Underwriters,\n\n"
-            "We are marketing a brand-new commercial property and cyber package on behalf of "
-            "Societe Generale de Fret's Antwerp subsidiary seeking $1,250,000.00 TIV coverage "
-            "for Q1 inception. Prior five-year loss history is clean.\n\n"
-            "Merci,\nCamille Laurent\n"
+            "We are placing a brand-new commercial property and cyber submission for Societe "
+            "Generale de Fret's new Antwerp subsidiary, targeting Q1 inception with USD "
+            "1,250,000.00 TIV capacity. Prior five-year loss history is nil.\n\n"
+            "Because requested exposure exceeds USD 1,000,000.00, we understand Senior "
+            "Underwriter sign-off is required before binding. Please confirm target quote date.\n\n"
+            "--- Original Message ---\n"
+            "From: Camille Laurent <claurent@rhone-assur.fr>\n"
+            "Sent: Oct 16, 2026 15:00 CET\n"
+            "Subject: Teaser Market Sheet - Antwerp New Subsidiary Placement\n\n"
+            "Sharing teaser underwriting metrics ahead of formal new-business submission package "
+            "for the Antwerp logistics entity.\n\n"
+            "Merci,\nCamille Laurent\nDirect: +33 4 72 55 01 88" + footer
         ),
         "email_08.txt": (
             "From: Travis Cole <tcole@gulfcoast-uw.com>\n"
+            "To: InsureOps Commercial Underwriting Desk <intake@insureops-uw.eu>\n"
             "Date: 2026-10-19\n"
-            "Subject: POL-1005 Expiring Term & Loss-Free Credit Question\n\n"
+            "Subject: Re: POL-1005 Expiring Term & Renewal Deductible Credit Question\n\n"
             "Hi Underwriting,\n\n"
-            "Lone Star Energy Terminals (POL-1005) expires next quarter. Before we bind the "
-            "expiring $850,000.00 limit for another year, can you confirm whether their rate "
-            "sheet qualifies for a 5% catastrophe deductible credit on renewal?\n\n"
-            "Thanks,\nTravis Cole\n"
+            "Lone Star Energy Terminals (POL-1005) expires next quarter, and the client wants to "
+            "lock in renewal terms at the expiring USD 850,000.00 limit. Before we release the "
+            "formal renewal quote indication, can you confirm whether their Houston and Dallas "
+            "surge-arrestor upgrades qualify for a 5% catastrophe deductible renewal credit?\n\n"
+            "--- Original Message ---\n"
+            "From: Travis Cole <tcole@gulfcoast-uw.com>\n"
+            "Sent: 2026-10-12 09:45 CDT\n"
+            "Subject: Upcoming Q1 Renewal Calendar - POL-1005\n\n"
+            "Checking in 90 days ahead of POL-1005 expiration to align expiring term rating "
+            "worksheets and renewal options.\n\n"
+            "Thanks,\nTravis Cole\nDirect: +1 713 555 0163" + footer
         ),
     }
 
 
 def _build_guidelines() -> dict[str, str]:
-    """Return 4 Markdown underwriting guidelines consumed by M3/M4 RAG and agent guardrails."""
+    """Return 4 multi-section Markdown guidelines for RAG chunking and agent guardrails."""
     return {
         "authority_matrix.md": (
             "# Commercial Underwriting Authority Matrix\n\n"
@@ -812,18 +960,46 @@ def _build_guidelines() -> dict[str, str]:
             "`POL-1001` at `$2,500,000.00`) requires documented **Senior Underwriter** "
             "sign-off prior to binding.\n"
             "- Frontline underwriting assistants must refuse autonomous bind recommendations "
-            "above `$1,000,000.00`.\n"
+            "above `$1,000,000.00` and return exact policy figures plus required referral "
+            "approver role.\n\n"
+            "## Line-of-Business Sub-Limits and Deductibles\n\n"
+            "- **Commercial Property:** Minimum catastrophe deductible is `$25,000.00` (or `2%` "
+            "per location TIV for wind/hail) unless engineering grants a sprinklered credit.\n"
+            "- **Cyber Liability:** Ransomware extortion sub-limits are capped at `50%` of the "
+            "policy occurrence limit and require verified multi-factor authentication (MFA).\n"
+            "- **Commercial General Liability & Workers Compensation:** Multi-jurisdiction fleet "
+            "and dock endorsements require verified five-year loss runs valued within `90` "
+            "days.\n\n"
+            "## Endorsement and Referral Escalation Workflow\n\n"
+            "- Mid-term endorsements (`op = 'UPDATE'`) that increase `limit_amount` above "
+            "`$1,000,000.00` trigger mandatory referral review even if the expiring term was "
+            "within frontline authority (for example `POL-1002` at `€1,000,000.00`).\n"
+            "- Mid-term cancellations (`op = 'DELETE'`, such as `POL-1011`) revoke prospective "
+            "bind authority immediately while preserving covered pre-cancellation claims.\n"
         ),
         "eu_regional_eligibility.md": (
             "# European Union Regional Eligibility and Data Governance\n\n"
             "## Eligible EU Jurisdictions\n\n"
             "- Approved European underwriting territories in scope: `EU-DE`, `EU-FR`, `EU-NL`.\n"
             "- North American territories (`US-NY`, `US-TX`) are segregated from EU analyst "
-            "views via Unity Catalog row-level governance (`region LIKE 'EU-%'`).\n\n"
+            "queries via Unity Catalog row-level governance (`region LIKE 'EU-%'`).\n"
+            "- Currency fields across European placements arrive in `EUR` (`€`) or `USD` (`$`) "
+            "and must preserve original denomination without silent FX conversion during Bronze "
+            "and Silver ingestion.\n\n"
             "## PII Protection (GDPR Compliance)\n\n"
-            "- Sensitive policyholder columns (`insured_ssn`, `broker_email`) must remain masked "
-            "for non-admin callers across `silver_policy_submissions`, `v_effective_claims`, and "
-            "`gold_underwriting_summary`.\n"
+            "- Sensitive policyholder PII columns (`insured_ssn`, `broker_email`) are retained "
+            "for operational servicing only on `silver_policy_submissions` and are masked for "
+            "non-exempt callers by `mask_pii(val STRING)`.\n"
+            "- Downstream Silver and Gold objects (`silver_policy_history`, `silver_claims`, "
+            "`v_effective_claims`, and `gold_underwriting_summary`) omit `insured_ssn` and "
+            "`broker_email` columns by design so cancelled policy history and analytical summaries "
+            "contain zero plaintext SSNs or personal email addresses.\n\n"
+            "## Cross-Border Audit and Row-Level Enforcement\n\n"
+            "- Row filter `filter_eu_region(region_val STRING)` applies uniformly across "
+            "analyst-readable tables (`silver_policy_submissions`, `silver_policy_history`, "
+            "`v_effective_claims`, and `gold_underwriting_summary`) with strict `NULL` guards.\n"
+            "- External or non-approved model endpoints must receive deterministically redacted "
+            "prompts (`redact_pii`) with zero SSN or raw email leakage.\n"
         ),
         "property_tiv_standards.md": (
             "# Statement of Values (SOV) & Property TIV Standards\n\n"
@@ -832,26 +1008,54 @@ def _build_guidelines() -> dict[str, str]:
             "`building_value + contents_value + bi_value`.\n"
             "- Explicit `$0.00` Business Interruption (`bi_value`) entries represent active zero "
             "coverage and must stay `0.00` (not `NULL`).\n"
-            "- Policies showing material SOV roll-up discrepancies (for example `POL-1002`) "
-            "must be flagged during engineering review before catastrophe deductible credits.\n"
+            "- Missing strings (`TBD`) trigger `@dp.expect_all` warnings while negative exposure "
+            "values (`(1,000.00)`) are nulled by `clean_sov_assets` prior to expectation "
+            "checks.\n\n"
+            "## COPE Underwriting Attributes (Construction, Occupancy, Protection, Exposure)\n\n"
+            "- Every commercial property submission with multiple scheduled locations should "
+            "record "
+            "**COPE** attributes per building before renewal pricing: **C**onstruction class "
+            "(fire-resistive, non-combustible, frame), **O**ccupancy hazard (cold storage, "
+            "light manufacturing, distribution warehouse), **P**rotection (wet sprinkler system, "
+            "central alarm, storm sensors), and **E**xposure (flood/wind/surge zone).\n"
+            "- Underwriters verifying protection credits (such as Munich roof storm sensors or "
+            "Houston surge arrestors) must cross-check SOV asset schedules before granting rate "
+            "discounts.\n\n"
+            "## Valuation Discrepancy and Catastrophe Deductible Rules\n\n"
+            "- Policies showing material TIV vs. SOV roll-up discrepancies (for example "
+            "`POL-1002`, where scheduled location values total below declared policy TIV) must be "
+            "flagged during engineering review prior to binding or deductible credits.\n"
+            "- Multi-asset policies must aggregate `silver_sov_assets` per `policy_id` before "
+            "joining claims in Gold (`gold_underwriting_summary`) to prevent fan-out duplication.\n"
         ),
         "claims_escalation_protocol.md": (
             "# Claims Math Reconciliation and HITL Escalation Protocol\n\n"
             "## Deterministic Financial Gates\n\n"
             "- Every extracted claim must satisfy `abs((paid_amount + reserve_amount) - "
-            "incurred_amount) <= $0.01` (`$0.01` rounding tolerance).\n"
-            "- Negative financial amounts (paid, reserve, or incurred `< $0.00`) are invalid "
-            "and must route to `QUARANTINED` (`NEGATIVE_AMOUNT`), whereas closed `$0.00` "
-            "reserves and incident-only `$0.00` claims remain valid.\n"
+            "incurred_amount) <= $0.01` (`$0.01` rounding tolerance in `DECIMAL(12, 2)`).\n"
+            "- Negative financial amounts (paid, reserve, or incurred `< $0.00`) route to "
+            "`QUARANTINED` (`NEGATIVE_AMOUNT`), whereas closed `$0.00` reserves and incident-only "
+            "`CWP` (`$0.00`) claims remain `VALID` for frequency accuracy.\n"
             "- Carrier report footer/total lines (`TOTAL (Q2 Report)`) must be excluded from "
-            "claim ingestion to avoid double counting.\n\n"
+            "claim ingestion to avoid double counting portfolio incurred losses.\n\n"
             "## Confidence & Referential Integrity\n\n"
-            "- Minimum field extraction confidence required from `ai_extract` v2.1 is "
-            "`0.85`; rows below `0.85` escalate for Human-in-the-Loop (HITL) review.\n"
-            "- Claims referencing unknown `policy_id` values (`UNKNOWN_POLICY_ID`) require "
-            "manual binder verification in `silver_claim_reviews`.\n"
-            "- Valid or HITL-approved claims tied to deleted/cancelled policies (`op = 'DELETE'`) "
-            "must remain visible in Gold incurred loss summaries (`FULL OUTER JOIN`).\n"
+            "- Minimum field extraction confidence required from `ai_extract` v2.1 is `0.85`; "
+            "missing (`NULL` / `NaN`) or low confidence scores coerce to `0.0` and escalate to "
+            "`LOW_EXTRACTION_CONFIDENCE` for Human-in-the-Loop (HITL) review.\n"
+            "- Claims referencing unknown or post-cancellation `policy_id` values "
+            "(`UNKNOWN_POLICY_ID`) escalate to `silver_claim_reviews` for manual binder "
+            "verification.\n"
+            "- Valid or HITL-approved claims tied to deleted/cancelled policies (`op = 'DELETE'`, "
+            "pre-termination `claim_date`) remain visible in Gold loss totals via "
+            "`FULL OUTER JOIN`.\n\n"
+            "## Valuation Date Freshness, ALAE, and Subrogation Handling\n\n"
+            "- Loss runs must record carrier `Valued As Of` dates; runs valued more than `90` "
+            "days prior to renewal quote date require updated carrier confirmation before final "
+            "bind.\n"
+            "- Unallocated adjustment expenses (**ALAE**) or mid-claim salvage/subrogation "
+            "recoveries (e.g. negative paid credits such as `CLM-9009` or fee variances on "
+            "`CLM-9004`) must never be auto-corrected by an LLM; underwriters resolve them through "
+            "`OVERRIDE_VALUES`, `APPROVE`, or `REJECT` actions in `silver_claim_reviews`.\n"
         ),
     }
 

@@ -1,6 +1,6 @@
 # Architecture decision records (ADR): InsureOps Lakehouse
 
-Status baseline: Branch `feat/insureops-v2` (Milestones 1 to 2 verified on `dev`; `M3 to M7` deliverables remain `Planned`). Decisions below record verified M1 to M2 platform constraints alongside target architecture (`ADR 001` to `ADR 005`).
+Status baseline: Branch `feat/insureops-v2` (Milestones 1 to 3 verified on `dev`; `M4 to M7` deliverables remain `Planned`). Decisions below record verified M1 to M3 platform constraints alongside target architecture (`ADR 001` to `ADR 005`).
 
 ## ADR 001: Open-weight vs. closed-weight model evaluation on Foundation Model APIs
 
@@ -21,7 +21,7 @@ Compare Azure Databricks-hosted open-weight `databricks-meta-llama-3-3-70b-instr
 
 ## ADR 002: Native AI SQL parsing and typed VARIANT extraction over Loss Run PDFs
 
-- **Status:** Proposed (Target: M3)
+- **Status:** Accepted (Verified live in M3)
 
 ### Context
 
@@ -29,24 +29,25 @@ Broker loss run PDFs contain variable table formatting, mixed currency symbols (
 
 ### Decision
 
-Parse binary PDFs once via `ai_parse_document(content, MAP('version', '2.0'))` and extract claim arrays with `ai_extract(..., MAP('version', '2.1', 'enableCitations', 'true', 'enableConfidenceScores', 'true'))`. Capture scalar leaf Field objects (`:value`, `:confidence_score`, `:citation_ids`) and `metadata:citations` in `bronze_extracted_claims`, guard against NULL confidence values via `COALESCE`, track only `error_message IS NULL` files in `bronze_raw_files`, and enforce exact `DECIMAL(12, 2)` arithmetic (`paid + reserve == incurred`) downstream in PySpark (`reconcile_claims.py`).
+Scan `/loss_runs` and `/broker_emails` subfolders directly with `READ_FILES(CONCAT(RTRIM('/', :volume_path), ...))`, parse binary PDFs once in a session `TEMP TABLE` via `ai_parse_document(content, MAP('version', '2.0', 'descriptionElementTypes', ''))`, and extract claim arrays with `ai_extract(..., MAP('version', '2.1', 'instructions', ..., 'enableCitations', 'true', 'enableConfidenceScores', 'true'))` into Variant-shredded (`delta.enableVariantShredding = true`) `bronze_raw_files` (`NULLIF(TRIM(...::STRING), '') IS NULL` guards against JSON `null` in `VARIANT`). Incrementally sync scalar leaf Field objects (`:value`, `:confidence_score`, `:citation_ids::ARRAY<INT>`), `metadata:citations`, and `source_modified_at AS extracted_at` into `bronze_extracted_claims` via an atomic `_delete_flag` `MERGE` over `tmp_pdfs_to_sync` at `$0` AI cost, classify broker emails via `ai_classify` v2.1 (label descriptions, `instructions`, and `confidence_score` evolved via `MERGE WITH SCHEMA EVOLUTION`), alias `READ_FILES(...) AS e` so hidden `_metadata` columns never collide, run `extract_documents` in parallel with `run_medallion_pipeline` (`performance_target`: `PERFORMANCE_OPTIMIZED` in `dev`, `STANDARD` in `prod`), and run deterministic `DECIMAL(12, 2)` reconciliation, deduplication before classification, Silver SCD1/SCD2 binder checks, single-pass `VALID`-only windows, and a no-op-guarded `MERGE` into `silver_claims` inside `reconcile_claims.py` on a zero-pip base `environment_version: "5"` (importing `src.common` from the synced workspace root on `sys.path`).
 
 ### Consequences
 
 - Separates probabilistic LLM extraction in SQL from deterministic monetary arithmetic and window frequency metrics in PySpark.
+- Verified live on `dev`: `ai_extract` v2.1 mapped all 10 claims across 4 distinct carrier table schemas and emitted `confidence_score = 0` on `loss_run_q2_2026.pdf` even though values extracted cleanly, confirming why the deterministic `< 0.85` confidence gate and M5 HITL approval queue are necessary alongside math, sign, and policy checks.
 - Retains page/bounding-box citation metadata for human audit without storing fragile string-only JSON blobs in downstream analytics tables.
 
 ## ADR 003: Selective Liquid Clustering on Silver/Gold analytical tables
 
-- **Status:** Proposed (Target: M3 to M4)
+- **Status:** Accepted (M3 live on `silver_claims`, `silver_claim_reviews`, `gold_underwriting_summary`; M4 pending `silver_guideline_chunks`)
 
 ### Context
 
-Analytical queries filter underwriting metrics by geography (`region`), cohort (`policy_year`), coverage (`coverage_line`), review status (`review_id`), and guideline embedding paths (`source_path`), where traditional static partitioning creates small files on modest datasets.
+Analytical queries filter underwriting metrics by geography (`region`), cohort (`policy_year`), coverage (`coverage_line`), claim/policy identifiers (`policy_id`, `claim_id`), and guideline embedding paths (`source_path`), where traditional static partitioning creates small files on modest datasets.
 
 ### Decision
 
-Apply `CLUSTER BY` selectively on analytical Silver and Gold tables (`gold_underwriting_summary`, `silver_claim_reviews`, `silver_guideline_chunks`) rather than small Bronze ingestion tables, while maintaining `delta.enableChangeDataFeed = true` on `silver_guideline_chunks` via incremental `MERGE` instead of `CREATE OR REPLACE TABLE`.
+Apply `CLUSTER BY` selectively on analytical Silver and Gold tables (`silver_claims` on `policy_id`, `silver_claim_reviews` on `claim_id`, `gold_underwriting_summary` on `(region, policy_year)`, and `silver_guideline_chunks` in M4) rather than small Bronze ingestion tables, while maintaining `delta.enableChangeDataFeed = true` on `silver_guideline_chunks` via incremental `MERGE` instead of `CREATE OR REPLACE TABLE`.
 
 ### Consequences
 
@@ -54,7 +55,7 @@ Apply `CLUSTER BY` selectively on analytical Silver and Gold tables (`gold_under
 
 ## ADR 004: Single-writer HITL state, telemetry boundary, and compute cost control
 
-- **Status:** Proposed (Target: M3 to M6)
+- **Status:** Partially Implemented (M3 Single-Writer `silver_claims`, `silver_claim_reviews`, `v_effective_claims`, and `PAUSED` `insureops_data_pipeline` verified live; M4 to M6 pending)
 
 ### Context
 
@@ -62,7 +63,7 @@ Interactive analyst reviews and batch reconciliation jobs can collide under Delt
 
 ### Decision
 
-1. **Single-writer claims architecture:** `reconcile_claims.py` writes only to `silver_claims`; human review actions append exclusively via conditional `MERGE` to `silver_claim_reviews`; downstream queries read `v_effective_claims`.
+1. **Single-writer claims architecture:** `reconcile_claims.py` writes only to `silver_claims`; human review actions append exclusively via conditional `MERGE` to `silver_claim_reviews`; downstream queries read `v_effective_claims` (joining reviews with `r.reviewed_at >= c.source_extracted_at` so stale reviews never override newer extractions).
 2. **Zero-ingest telemetry default:** Capture generative AI latency, token counts, and `RETRIEVER` / `TOOL` / `AGENT` spans with MLflow 3 `@mlflow.trace`, configure `medallion_pipeline` to publish `event_log` into `${catalog}.${schema}.sdp_event_log` (`v_pipeline_health`), track HITL turnaround via Delta timestamps in `v_hitl_sla_aging`, and emit structured JSON stdout logs excluding tokens and PII. Defer Zerobus `telemetry_export_destinations` unless explicitly enabled for APM infrastructure telemetry.
 3. **Idle cost discipline:** Pause all job schedules under `dev`, keep Delta cosine similarity as the `$0/hr` RAG path when managed `STORAGE_OPTIMIZED` Vector Search endpoints are down (`ALL_DONE` teardown), and shut down the HITL Databricks App immediately after M5 interactive verification.
 

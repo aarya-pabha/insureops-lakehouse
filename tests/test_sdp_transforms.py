@@ -390,21 +390,28 @@ def test_sdp_medallion_ast_contracts() -> None:
     ]
     cdc_calls = [call for call in calls if _get_call_name(call) == "dp.create_auto_cdc_flow"]
 
-    assert len(create_table_calls) == 1
-    assert _get_arg_value(create_table_calls[0], "name", 0) == "silver_policy_submissions"
+    assert len(create_table_calls) == 2
+    created_names = {_get_arg_value(call, "name", 0) for call in create_table_calls}
+    assert created_names == {"silver_policy_submissions", "silver_policy_history"}
 
-    assert len(cdc_calls) == 1
-    cdc_call = cdc_calls[0]
-    assert _get_arg_value(cdc_call, "target", 0) == "silver_policy_submissions"
-    assert _get_arg_value(cdc_call, "source", 1) == "policy_events_cleaned"
-    assert _get_arg_value(cdc_call, "keys", 2) == ["policy_id"]
-    assert _get_arg_value(cdc_call, "sequence_by", 3) == "updated_at"
-    assert _get_arg_value(cdc_call, "apply_as_deletes", 4) == "op = 'DELETE'"
-    assert set(_get_arg_value(cdc_call, "except_column_list", 5) or []) == {
-        "op",
-        "_rescued_data",
-    }
-    assert _get_arg_value(cdc_call, "stored_as_scd_type", 6) in (1, "1")
+    assert len(cdc_calls) == 2
+    cdc_by_target = {_get_arg_value(call, "target", 0): call for call in cdc_calls}
+    assert set(cdc_by_target) == {"silver_policy_submissions", "silver_policy_history"}
+    for target_name, expected_scd, expected_except_cols in (
+        ("silver_policy_submissions", (1, "1"), {"op", "_rescued_data"}),
+        (
+            "silver_policy_history",
+            (2, "2"),
+            {"op", "_rescued_data", "insured_ssn", "broker_email"},
+        ),
+    ):
+        cdc_call = cdc_by_target[target_name]
+        assert _get_arg_value(cdc_call, "source", 1) == "policy_events_cleaned"
+        assert _get_arg_value(cdc_call, "keys", 2) == ["policy_id"]
+        assert _get_arg_value(cdc_call, "sequence_by", 3) == "updated_at"
+        assert _get_arg_value(cdc_call, "apply_as_deletes", 4) == "op = 'DELETE'"
+        assert set(_get_arg_value(cdc_call, "except_column_list", 5) or []) == expected_except_cols
+        assert _get_arg_value(cdc_call, "stored_as_scd_type", 6) in expected_scd
 
     fn_defs = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
     assert {

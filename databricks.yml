@@ -10,6 +10,7 @@ artifacts:
     type: whl
     build: uv build --wheel
     path: .
+    dynamic_version: true
 
 sync:
   exclude:
@@ -25,7 +26,7 @@ include:
   - "*.local.yml"
   # Milestone-gated resource configs (uncomment as each milestone lands):
   - "resources/medallion_pipeline.pipeline.yml"     # M2: Lakeflow SDP & Auto CDC
-  # - "resources/insureops_orchestrator.job.yml"       # M3: AI SQL extraction, reconciliation & Gold workflow
+  - "resources/insureops_orchestrator.job.yml"       # M3: AI SQL extraction, reconciliation & Gold workflow
   # - "resources/underwriting_dashboard.dashboard.yml" # M6: AI/BI Lakeview executive dashboard
 
 variables:
@@ -65,6 +66,9 @@ variables:
   schedule_pause_status:
     description: "Default workflow cron pause status (kept PAUSED in dev)"
     default: "PAUSED"
+  performance_target:
+    description: "Serverless job performance mode (STANDARD for low-cost batch, PERFORMANCE_OPTIMIZED for fast dev)"
+    default: "STANDARD"
 
 targets:
   dev:
@@ -75,6 +79,7 @@ targets:
     variables:
       catalog: "insureops_dev"
       schema: "underwriting"
+      performance_target: "PERFORMANCE_OPTIMIZED"
 
   prod:
     mode: production
@@ -84,6 +89,7 @@ targets:
       catalog: "insureops"
       schema: "underwriting"
       app_name: "insureops-uw-prod"
+      performance_target: "STANDARD"
     # Optional service principal run_as configuration when an Account Service Principal exists:
     # run_as:
     #   service_principal_name: "00000000-0000-0000-0000-000000000000"

@@ -73,6 +73,25 @@ dp.create_auto_cdc_flow(
     stored_as_scd_type=1,
 )
 
+dp.create_streaming_table(
+    name="silver_policy_history",
+    comment=(
+        "Full SCD Type 2 policy version history "
+        "(including closed cancellations via __END_AT, excluding PII)."
+    ),
+    table_properties={"quality": "silver"},
+)
+
+dp.create_auto_cdc_flow(
+    target="silver_policy_history",
+    source="policy_events_cleaned",
+    keys=["policy_id"],
+    sequence_by="updated_at",
+    apply_as_deletes="op = 'DELETE'",
+    except_column_list=["op", "_rescued_data", "insured_ssn", "broker_email"],
+    stored_as_scd_type=2,
+)
+
 
 @dp.table(
     name="bronze_sov_assets",

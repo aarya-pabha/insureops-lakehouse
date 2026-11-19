@@ -23,6 +23,19 @@ TRIM_CHARS = " \t\n\x0b\f\r\u00a0"
 _US_BODY_RE = re.compile(US_NUMERIC_BODY_PATTERN)
 _COMMA_DEC_BODY_RE = re.compile(COMMA_DEC_BODY_PATTERN)
 
+# ISO codes with or without a space ("EUR 10,000.00", "EUR10,000.00", "500.00USD").
+# Patterns are shared verbatim by the Python and Spark (Java regex) parsers to keep parity.
+_ISO_CODE = r"(?:USD|EUR|GBP)"
+_ISO_LEAD_PATTERN = rf"(?i)^{_ISO_CODE}(?=[\s\u00a0\d$€£(-])"
+_ISO_TRAIL_PATTERN = rf"(?i)(?<=[\s\u00a0\d)]){_ISO_CODE}$"
+_ISO_LEAD_RE = re.compile(_ISO_LEAD_PATTERN)
+_ISO_TRAIL_RE = re.compile(_ISO_TRAIL_PATTERN)
+
+
+def _strip_iso_codes(s: str) -> str:
+    """Drop one leading and one trailing ISO currency code, then trim whitespace."""
+    return _ISO_TRAIL_RE.sub("", _ISO_LEAD_RE.sub("", s)).strip(TRIM_CHARS)
+
 
 def _is_finite_non_negative_decimal(val: object) -> TypeGuard[Decimal]:
     """Return True when val is a finite Decimal >= 0 (rejecting bool, None, NaN, Inf)."""
@@ -45,6 +58,7 @@ def _parse_currency_str(raw: str) -> Decimal | None:
     s = raw.strip(TRIM_CHARS)
     if s.lower() in _NULL_SENTINELS:
         return None
+    s = _strip_iso_codes(s)
 
     is_negative = False
     was_paren = False
@@ -54,9 +68,10 @@ def _parse_currency_str(raw: str) -> Decimal | None:
         s = s[1:-1].strip(TRIM_CHARS)
         if s.startswith(("(", "-")) or s.endswith(")"):
             return None
+        s = _strip_iso_codes(s)
     elif s.startswith("-"):
         is_negative = True
-        s = s[1:].lstrip(TRIM_CHARS)
+        s = _ISO_LEAD_RE.sub("", s[1:].lstrip(TRIM_CHARS)).lstrip(TRIM_CHARS)
 
     if s[:1] in "$€£":
         s = s[1:].lstrip(TRIM_CHARS)
@@ -106,15 +121,23 @@ def _currency_to_decimal_col(
         body = rf"(?:{US_NUMERIC_BODY_PATTERN}|{COMMA_DEC_BODY_PATTERN})"
         # Use linear-time btrim and linear regex passes to prevent ReDoS and Catalyst bloat.
         trimmed = F.btrim(col_ref.cast("string"), F.lit(TRIM_CHARS))
-        no_pos_sym = F.regexp_replace(trimmed, rf"^[$€£][\s\u00a0]*({body})$", "$1")
+        no_iso = F.btrim(
+            F.regexp_replace(
+                F.regexp_replace(trimmed, _ISO_LEAD_PATTERN, ""), _ISO_TRAIL_PATTERN, ""
+            ),
+            F.lit(TRIM_CHARS),
+        )
+        iso = rf"(?:{_ISO_CODE}[\s\u00a0]*)?"
+        no_pos_sym = F.regexp_replace(no_iso, rf"^[$€£][\s\u00a0]*({body})$", "$1")
         no_minus = F.regexp_replace(
             no_pos_sym,
-            rf"^(?:-[\s\u00a0]*(?:[$€£][\s\u00a0]*)?|[$€£][\s\u00a0]*-[\s\u00a0]*)({body})$",
+            rf"(?i)^(?:-[\s\u00a0]*{iso}(?:[$€£][\s\u00a0]*)?|[$€£][\s\u00a0]*-[\s\u00a0]*)({body})$",
             "-$1",
         )
         normalized = F.regexp_replace(
             no_minus,
-            rf"^\([\s\u00a0]*(?:[$€£][\s\u00a0]*)?({body})[\s\u00a0]*\)$",
+            rf"(?i)^\([\s\u00a0]*{iso}(?:[$€£][\s\u00a0]*)?({body})"
+            rf"(?:[\s\u00a0]*{_ISO_CODE})?[\s\u00a0]*\)$",
             "-$1",
         )
 

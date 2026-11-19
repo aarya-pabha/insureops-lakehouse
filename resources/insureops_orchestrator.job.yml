@@ -3,7 +3,7 @@ resources:
   jobs:
     insureops_data_pipeline:
       name: "insureops_data_pipeline"
-      performance_target: STANDARD
+      performance_target: ${var.performance_target}
 
       schedule:
         quartz_cron_expression: "0 0 4 * * ?"
@@ -16,8 +16,6 @@ resources:
             pipeline_id: ${resources.pipelines.medallion_pipeline.id}
 
         - task_key: extract_documents
-          depends_on:
-            - task_key: run_medallion_pipeline
           sql_task:
             file:
               path: ../src/jobs/sql/01_extract_documents.sql
@@ -31,6 +29,7 @@ resources:
 
         - task_key: reconcile_claims
           depends_on:
+            - task_key: run_medallion_pipeline
             - task_key: extract_documents
           spark_python_task:
             python_file: ../src/jobs/python/reconcile_claims.py

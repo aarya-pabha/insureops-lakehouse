@@ -682,7 +682,7 @@ def test_generate_samples_csv_contracts_and_cross_milestone_fixtures(tmp_path: P
 
 
 def test_generate_samples_pdfs_emails_and_guidelines_contracts(tmp_path: Path) -> None:
-    """Verify uncompressed Loss Run PDF tokens, 8 balanced emails, and 4 guidelines."""
+    """Verify realistic carrier PDFs, multi-paragraph email threads, and chunked guidelines."""
     from data.generate_samples import generate_all_samples
 
     outputs = generate_all_samples(tmp_path, seed=42)
@@ -694,6 +694,16 @@ def test_generate_samples_pdfs_emails_and_guidelines_contracts(tmp_path: Path) -
     for pdf_path in outputs["loss_runs"]:
         raw_text = pdf_path.read_bytes().decode("latin-1")
         all_pdf_text += raw_text
+
+    for forbidden_header in (
+        "claim_id",
+        "paid_amount",
+        "reserve_amount",
+        "incurred_amount",
+        "loss_description",
+    ):
+        assert forbidden_header not in all_pdf_text
+
     for expected_token in (
         "CLM-9001",
         "CLM-9002",
@@ -707,20 +717,66 @@ def test_generate_samples_pdfs_emails_and_guidelines_contracts(tmp_path: Path) -
         "CLM-9010",
         "POL-9999",
         "TOTAL",
+        "Valued As Of:",
+        "Carrier / TPA:",
+        "Claim No.",
+        "File Ref",
+        "Claim Ref",
+        "Claim #",
+        "Paid Indemnity",
+        "Paid to Date",
+        "O/S Reserve",
+        "Gross Incurred",
+        "Open",
+        "Closed",
+        "CWP",
+        "Reopened",
     ):
         assert expected_token in all_pdf_text
 
+    for pdf_name in ("loss_run_q1_2026.pdf", "loss_run_q2_2026.pdf", "loss_run_q4_2026.pdf"):
+        assert b"/Count 1" in (tmp_path / "loss_runs" / pdf_name).read_bytes()
     q3_pdf = (tmp_path / "loss_runs" / "loss_run_q3_2026.pdf").read_bytes()
     assert b"/Count 2" in q3_pdf
 
     email_names = sorted(p.name for p in outputs["broker_emails"])
     assert email_names == [f"email_{idx:02d}.txt" for idx in range(1, 9)]
+    for email_path in outputs["broker_emails"]:
+        body = email_path.read_text(encoding="utf-8")
+        for marker in (
+            "From:",
+            "To:",
+            "Date:",
+            "Subject:",
+            "--- Original Message ---",
+            "Brokerage Regulatory Footer:",
+        ):
+            assert marker in body
+
+    for guideline_path in outputs["guidelines"]:
+        section_count = sum(
+            1
+            for line in guideline_path.read_text(encoding="utf-8").splitlines()
+            if line.startswith("## ")
+        )
+        assert section_count >= 3
 
     guideline_text = "\n".join(p.read_text(encoding="utf-8") for p in outputs["guidelines"])
-    assert "$1,000,000.00" in guideline_text
-    assert "$0.01" in guideline_text
-    assert "0.85" in guideline_text
-    assert "EU-DE" in guideline_text
+    for expected_rule in ("$1,000,000.00", "$0.01", "0.85", "EU-DE", "COPE"):
+        assert expected_rule in guideline_text
+
+    eu_guide = (tmp_path / "guidelines" / "eu_regional_eligibility.md").read_text(encoding="utf-8")
+    for gov_token in (
+        "silver_policy_submissions",
+        "silver_policy_history",
+        "silver_claims",
+        "v_effective_claims",
+        "gold_underwriting_summary",
+        "mask_pii",
+        "filter_eu_region",
+        "omit",
+    ):
+        assert gov_token in eu_guide
 
 
 def test_upload_directory_tree_skips_root_readme_and_uses_posix_paths(tmp_path: Path) -> None:
