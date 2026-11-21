@@ -171,7 +171,10 @@ WHEN MATCHED THEN UPDATE SET
     WHEN src.parse_status = 'SUCCEEDED' OR target.parse_status <> 'SUCCEEDED' THEN src.parse_status
     ELSE target.parse_status
   END,
-  target.parse_error = src.parse_error,
+  target.parse_error = CASE
+    WHEN src.parse_status = 'SUCCEEDED' OR target.parse_status <> 'SUCCEEDED' THEN src.parse_error
+    ELSE target.parse_error
+  END,
   target.extracted = CASE
     WHEN src.parse_status = 'SUCCEEDED' OR target.parse_status <> 'SUCCEEDED' THEN src.extracted
     ELSE target.extracted
@@ -426,7 +429,10 @@ WHEN MATCHED THEN UPDATE SET
     WHEN src.parse_status = 'SUCCEEDED' OR target.parse_status <> 'SUCCEEDED' THEN src.parse_status
     ELSE target.parse_status
   END,
-  target.parse_error = src.parse_error,
+  target.parse_error = CASE
+    WHEN src.parse_status = 'SUCCEEDED' OR target.parse_status <> 'SUCCEEDED' THEN src.parse_error
+    ELSE target.parse_error
+  END,
   target.extracted = CASE
     WHEN src.parse_status = 'SUCCEEDED' OR target.parse_status <> 'SUCCEEDED' THEN src.extracted
     ELSE target.extracted

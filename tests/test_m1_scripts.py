@@ -201,6 +201,29 @@ def test_deploy_sql_execute_sql_raises_on_failure_and_cancels_on_timeout(
     assert client.statement_execution.execute_statement.call_args.kwargs["wait_timeout"] == "50s"
 
 
+def test_deploy_sql_execute_sql_paginates_result_chunks() -> None:
+    """Fetch multi-chunk inline JSON results when next_chunk_index is populated."""
+    from scripts.deploy_sql import execute_sql
+
+    client = MagicMock()
+    client.statement_execution.execute_statement.return_value = SimpleNamespace(
+        statement_id="stmt-chunked",
+        status=SimpleNamespace(state=StatementState.SUCCEEDED, error=None),
+        manifest=None,
+        result=SimpleNamespace(data_array=[["r1"]], next_chunk_index=1),
+    )
+    client.statement_execution.get_statement_result_chunk_n.side_effect = [
+        SimpleNamespace(data_array=[["r2"]], next_chunk_index=2),
+        SimpleNamespace(data_array=[["r3"]], next_chunk_index=None),
+    ]
+    rows = execute_sql(client, "wh-1", "SELECT id FROM t")
+    assert rows == [["r1"], ["r2"], ["r3"]]
+    assert client.statement_execution.get_statement_result_chunk_n.call_args_list == [
+        (("stmt-chunked", 1),),
+        (("stmt-chunked", 2),),
+    ]
+
+
 def test_deploy_sql_file_dry_run_requires_no_client(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -276,7 +299,7 @@ def test_deploy_sql_file_live_execution_and_cli_main(
     )
     assert exit_code == 0
     executed = [
-        (call.kwargs["statement"], call.kwargs["catalog"], call.kwargs["schema"])
+        (call.kwargs["statement"], call.kwargs.get("catalog"), call.kwargs.get("schema"))
         for call in client.statement_execution.execute_statement.call_args_list
     ]
     assert executed == [

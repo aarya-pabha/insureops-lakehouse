@@ -215,6 +215,8 @@ def test_classify_claim_records_tolerance_currency_and_temporal_binders(
             ("POL-1011", "EU-DE", _ts(10), _ts(16)),
             # 01:00 UTC shifts to 2026-10-15 locally in America/New_York unless converted to UTC
             ("POL-1012-TZ", "EU-FR", _ts(1), datetime(2026, 10, 16, 1, 0, tzinfo=UTC)),
+            # Inactive history row lacking __END_AT must be treated as UNKNOWN_POLICY_ID
+            ("POL-1013-NULL-END", "US-TX", _ts(1), None),
         ],
         schema=history_schema,
     )
@@ -489,6 +491,22 @@ def test_classify_claim_records_tolerance_currency_and_temporal_binders(
             16,
             ts,
         ),
+        # Closed binder with NULL __END_AT -> UNKNOWN_POLICY_ID (fail closed)
+        (
+            "CLM-NULL-END",
+            "POL-1013-NULL-END",
+            "2026-10-04",
+            "$100.00",
+            "$0.00",
+            "$100.00",
+            "null end",
+            0.95,
+            "[]",
+            "[]",
+            "/p.pdf",
+            17,
+            ts,
+        ),
     ]
     raw_df = spark_session.createDataFrame(rows, schema=RAW_CLAIM_SCHEMA)
     classified = classify_claim_records(raw_df, binders_df)
@@ -532,6 +550,7 @@ def test_classify_claim_records_tolerance_currency_and_temporal_binders(
         "VALID",
         "EU-FR",
     )
+    assert by_id["CLM-NULL-END"]["quarantine_reason"] == "UNKNOWN_POLICY_ID"
 
 
 def test_deduplicate_and_window_claims_valid_only(spark_session: SparkSession) -> None:
@@ -1573,6 +1592,17 @@ def test_extract_documents_unseen_first_ordering_and_retry_preservation(
                 _ts(8),
             ),
             (
+                "/loss_runs/c_fail.pdf",
+                "c_fail.pdf",
+                30,
+                _ts(8),
+                "loss_run_pdf",
+                "FAILED",
+                "retry failed again",
+                None,
+                _ts(8),
+            ),
+            (
                 "/broker_emails/f_ok.txt",
                 "f_ok.txt",
                 26,
@@ -1594,6 +1624,17 @@ def test_extract_documents_unseen_first_ordering_and_retry_preservation(
                 None,
                 _ts(8),
             ),
+            (
+                "/broker_emails/g_fail.txt",
+                "g_fail.txt",
+                17,
+                _ts(8),
+                "broker_email",
+                "FAILED",
+                "retry failed again",
+                None,
+                _ts(8),
+            ),
         ],
     )
 
@@ -1610,13 +1651,15 @@ def test_extract_documents_unseen_first_ordering_and_retry_preservation(
     assert pdf_merged["/loss_runs/b_ok.pdf"]["file_size"] == 20
     assert pdf_merged["/loss_runs/b_ok.pdf"]["source_modified_at"].astimezone(UTC) == _ts(5)
     assert pdf_merged["/loss_runs/b_ok.pdf"]["processed_at"].astimezone(UTC) == _ts(8)
-    assert pdf_merged["/loss_runs/b_ok.pdf"]["parse_error"] == "transient 503"
+    assert pdf_merged["/loss_runs/b_ok.pdf"]["parse_error"] is None
 
     assert pdf_merged["/loss_runs/a_fail.pdf"]["parse_status"] == "SUCCEEDED"
     assert "CLM-2" in pdf_merged["/loss_runs/a_fail.pdf"]["extracted_str"]
     assert pdf_merged["/loss_runs/a_fail.pdf"]["file_size"] == 12
     assert pdf_merged["/loss_runs/a_fail.pdf"]["source_modified_at"].astimezone(UTC) == _ts(8)
     assert pdf_merged["/loss_runs/a_fail.pdf"]["parse_error"] is None
+    assert pdf_merged["/loss_runs/c_fail.pdf"]["parse_status"] == "FAILED"
+    assert pdf_merged["/loss_runs/c_fail.pdf"]["parse_error"] == "retry failed again"
 
     email_merged = {
         row["file_path"]: row
@@ -1625,9 +1668,11 @@ def test_extract_documents_unseen_first_ordering_and_retry_preservation(
     assert email_merged["/broker_emails/f_ok.txt"]["parse_status"] == "SUCCEEDED"
     assert email_merged["/broker_emails/f_ok.txt"]["file_size"] == 16
     assert email_merged["/broker_emails/f_ok.txt"]["source_modified_at"].astimezone(UTC) == _ts(5)
-    assert email_merged["/broker_emails/f_ok.txt"]["parse_error"] == "transient 503"
+    assert email_merged["/broker_emails/f_ok.txt"]["parse_error"] is None
     assert email_merged["/broker_emails/e_fail.txt"]["parse_status"] == "SUCCEEDED"
     assert email_merged["/broker_emails/e_fail.txt"]["parse_error"] is None
+    assert email_merged["/broker_emails/g_fail.txt"]["parse_status"] == "FAILED"
+    assert email_merged["/broker_emails/g_fail.txt"]["parse_error"] == "retry failed again"
 
     # Test real tmp_pdfs_to_sync + atomic incremental _delete_flag MERGE source SQL
     pdf_post_merge.createOrReplaceTempView("bronze_raw_files")

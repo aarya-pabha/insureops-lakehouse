@@ -1,0 +1,101 @@
+# Databricks Workflows AI Search lifecycle & MLflow 3 agent evaluation gate (M4)
+resources:
+  jobs:
+    insureops_agent_eval:
+      name: "insureops_agent_eval"
+      max_concurrent_runs: 1
+      performance_target: ${var.performance_target}
+
+      schedule:
+        quartz_cron_expression: "0 0 6 ? * MON"
+        timezone_id: "Europe/London"
+        pause_status: ${var.schedule_pause_status}
+
+      tasks:
+        - task_key: rag_up
+          max_retries: 0
+          retry_on_timeout: false
+          spark_python_task:
+            python_file: ../scripts/rag_lifecycle.py
+            source: WORKSPACE
+            parameters:
+              - "--action"
+              - "up"
+              - "--catalog"
+              - ${var.catalog}
+              - "--schema"
+              - ${var.schema}
+              - "--endpoint-name"
+              - ${var.vs_endpoint_name}
+          environment_key: agent_env
+
+        - task_key: run_agent_eval
+          max_retries: 0
+          retry_on_timeout: false
+          depends_on:
+            - task_key: rag_up
+          spark_python_task:
+            python_file: ../src/agents/evaluate_agent.py
+            source: WORKSPACE
+            parameters:
+              - "--catalog"
+              - ${var.catalog}
+              - "--schema"
+              - ${var.schema}
+              - "--warehouse-id"
+              - ${var.warehouse_id}
+              - "--llm-endpoint"
+              - ${var.llm_endpoint}
+              - "--embedding-endpoint"
+              - ${var.embedding_endpoint}
+              - "--judge-endpoint"
+              - ${var.llm_endpoint}
+              - "--experiment-name"
+              - ${var.mlflow_experiment_name}
+          environment_key: agent_env
+
+        - task_key: rag_down
+          depends_on:
+            - task_key: rag_up
+            - task_key: run_agent_eval
+          run_if: ALL_DONE
+          spark_python_task:
+            python_file: ../scripts/rag_lifecycle.py
+            source: WORKSPACE
+            parameters:
+              - "--action"
+              - "down"
+              - "--catalog"
+              - ${var.catalog}
+              - "--schema"
+              - ${var.schema}
+              - "--endpoint-name"
+              - ${var.vs_endpoint_name}
+          environment_key: agent_env
+
+        - task_key: eval_gate_status
+          depends_on:
+            - task_key: run_agent_eval
+            - task_key: rag_down
+          run_if: ALL_SUCCESS
+          spark_python_task:
+            python_file: ../scripts/rag_lifecycle.py
+            source: WORKSPACE
+            parameters:
+              - "--action"
+              - "status"
+              - "--catalog"
+              - ${var.catalog}
+              - "--schema"
+              - ${var.schema}
+              - "--endpoint-name"
+              - ${var.vs_endpoint_name}
+              - "--assert-zero-endpoints"
+          environment_key: agent_env
+
+      environments:
+        - environment_key: agent_env
+          spec:
+            environment_version: "5"
+            dependencies:
+              - ../dist/*.whl

@@ -3,18 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import contextlib
 import re
 import time
 from pathlib import Path
 
 from databricks.sdk import WorkspaceClient
-from databricks.sdk.service.sql import (
-    Disposition,
-    ExecuteStatementRequestOnWaitTimeout,
-    Format,
-    StatementState,
-)
+
+from src.common.databricks_sql import execute_sql_statement
 
 DEFAULT_WAREHOUSE_ID = "66112ab93958d237"
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -34,8 +29,6 @@ _USE_QUALIFIED_RE = re.compile(
 _CREATE_CATALOG_RE = re.compile(r"^CREATE\s+CATALOG\b", re.IGNORECASE)
 _CREATE_SCHEMA_RE = re.compile(r"^CREATE\s+(?:SCHEMA|DATABASE)\b", re.IGNORECASE)
 _UNSAFE_VALUE_CHARS = frozenset({"'", '"', "`", ";", "\r", "\n", "\x00"})
-_ACTIVE_STATES = {StatementState.PENDING, StatementState.RUNNING}
-_FAILED_STATES = {StatementState.FAILED, StatementState.CANCELED, StatementState.CLOSED}
 
 
 def _validate_mapping(mapping: dict[str, str]) -> None:
@@ -200,42 +193,18 @@ def execute_sql(
     if timeout_seconds <= 0:
         raise ValueError("timeout_seconds must be positive")
 
-    wait_timeout = "0s" if timeout_seconds < 5 else f"{min(timeout_seconds, 50)}s"
-    response = client.statement_execution.execute_statement(
-        statement=statement,
-        warehouse_id=warehouse_id,
+    _, rows = execute_sql_statement(
+        client,
+        warehouse_id,
+        statement,
         catalog=catalog,
         schema=schema,
-        disposition=Disposition.INLINE,
-        format=Format.JSON_ARRAY,
-        wait_timeout=wait_timeout,
-        on_wait_timeout=ExecuteStatementRequestOnWaitTimeout.CONTINUE,
+        timeout_seconds=timeout_seconds,
+        poll_interval=1.0,
+        sleep_fn=time.sleep,
+        monotonic_fn=time.monotonic,
     )
-    stmt_id = response.statement_id
-    deadline = time.monotonic() + timeout_seconds
-
-    while response.status and response.status.state in _ACTIVE_STATES:
-        if stmt_id is None:
-            raise RuntimeError("Missing statement_id while polling SQL execution")
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            with contextlib.suppress(Exception):
-                client.statement_execution.cancel_execution(stmt_id)
-            raise TimeoutError(f"SQL statement {stmt_id} timed out after {timeout_seconds}s")
-        time.sleep(min(1.0, remaining))
-        response = client.statement_execution.get_statement(stmt_id)
-
-    state = response.status.state if response.status else None
-    if state in _FAILED_STATES:
-        err = getattr(response.status.error, "message", None) if response.status else None
-        preview = " ".join(statement.split())[:120]
-        raise RuntimeError(f"SQL failed ({state.value}) for '{preview}': {err or state.value}")
-    if state != StatementState.SUCCEEDED:
-        raise RuntimeError(f"Unexpected SQL statement state: {state!r}")
-
-    if response.result is None or response.result.data_array is None:
-        return []
-    return response.result.data_array
+    return rows
 
 
 def _strip_leading_comments(sql: str) -> str:

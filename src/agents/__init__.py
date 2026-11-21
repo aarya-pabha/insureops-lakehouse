@@ -1,1 +1,1 @@
-"""LangGraph underwriting agent, UC SQL tools, and MLflow 3 evaluation."""
+"""InsureOps LLM benchmark, retrieval lifecycle, and underwriting agent modules."""

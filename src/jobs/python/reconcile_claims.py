@@ -157,7 +157,11 @@ def classify_claim_records(
     low_confidence = conf.isNull() | F.isnan(conf) | (conf < F.lit(float(min_confidence)))
     invalid_binder = F.col("is_active").isNull() | (
         ~F.col("is_active")
-        & (F.col("claim_date").isNull() | (F.col("claim_date") > F.col("policy_end_date")))
+        & (
+            F.col("claim_date").isNull()
+            | F.col("policy_end_date").isNull()
+            | (F.col("claim_date") > F.col("policy_end_date"))
+        )
     )
     quarantine_reason = (
         F.when(any_null_amount, F.lit("NULL_OR_MALFORMED_AMOUNT"))

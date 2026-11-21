@@ -1,10 +1,10 @@
 # Architecture decision records (ADR): InsureOps Lakehouse
 
-Status baseline: Branch `feat/insureops-v2` (Milestones 1 to 3 verified on `dev`; `M4 to M7` deliverables remain `Planned`). Decisions below record verified M1 to M3 platform constraints alongside target architecture (`ADR 001` to `ADR 005`).
+Status baseline: Branch `feat/insureops-v2` (Milestones 1 to 4 verified on `dev`; `M5 to M7` deliverables remain `Planned`). Decisions below record verified M1 to M4 platform constraints alongside target architecture (`ADR 001` to `ADR 005`).
 
 ## ADR 001: Open-weight vs. closed-weight model evaluation on Foundation Model APIs
 
-- **Status:** Proposed (Target: M4)
+- **Status:** Accepted (Verified live in M4)
 
 ### Context
 
@@ -12,12 +12,12 @@ Insurance underwriting requires structured extraction from PDF loss runs and gui
 
 ### Decision
 
-Compare Azure Databricks-hosted open-weight `databricks-meta-llama-3-3-70b-instruct` (`response_format`) against closed-weight `databricks-claude-haiku-5-5` (OpenAI-compatible `tools` function calling, avoiding `response_format` HTTP `400` on Claude 5.5 Chat Completions) across a `15`-case golden evaluation dataset (`data/golden/eval_set.json`) using `mlflow.genai.evaluate()` with explicit `"databricks:/..."` judge models. Use the `openai` / `langchain-openai` SDKs pointed strictly at Databricks `/serving-endpoints` rather than `databricks-openai` / `databricks-langchain` so local `.venv` PySpark tests remain free of transitive `databricks-connect` collisions, log token usage and static per-1M-token USD cost estimates into MLflow 3, and apply deterministic pre-egress PII redaction before any external endpoint option is invoked.
+Compare Azure Databricks-hosted open-weight `databricks-meta-llama-3-3-70b-instruct` (`response_format`) against closed-weight `databricks-claude-haiku-5-5` (OpenAI-compatible `tools` function calling with ephemeral `cache_control` on system prompt blocks and tool definitions after priming case 0, omitting both `response_format` and `temperature` because Claude 5.5 Chat Completions rejects both with HTTP `400`, and recording `cache_read_input_tokens` / `cache_creation_input_tokens` in `estimate_cost_usd()`) across a `15`-case golden evaluation dataset (`data/golden/eval_set.json`) using `mlflow.genai.evaluate()` (`MLFLOW_GENAI_EVAL_SKIP_TRACE_VALIDATION=true` with bounded data/scorer workers) with explicit `"databricks:/..."` judge models (`Correctness` graded against `expected_facts` only, `Safety`, `RetrievalGroundedness`, `Guidelines`, and `@scorer policy_authority_and_pii_scorer`). Use the `openai` SDK pointed strictly at Databricks `/serving-endpoints` rather than `databricks-openai` / `databricks-langchain` so local `.venv` PySpark tests remain free of transitive `databricks-connect` collisions, reuse one `WorkspaceClient` configured with a `32`-connection HTTP pool (`max_connection_pools=32`, `max_connections_per_pool=32`) across parallel benchmark models and MLflow logging, and apply linear-time atomic-regex `redact_pii()` before model invocation in both `llm_benchmark.py` and `underwriting_agent.py` (including whitespace-boundary split-TLD buffering in `predict_stream()`, explicit `mlflow.start_span(span_type=SpanType.LLM)` spans with redacted payloads and zero generator chunk events or `client` inputs, and buffered `$1,000,000.00` refusal enforcement).
 
 ### Consequences
 
-- Evaluates model accuracy, JSON schema adherence, latency, and estimated token USD side by side within existing workspace billing.
-- Avoids third-party vendor keys by default while supporting optional `--external-provider` testing via mocked unit tests or explicit secret-scoped endpoints.
+- Verified live on `dev`: on the full `15`-case structured extraction benchmark, both models achieved `100.00%` JSON validity and `100.00%` field/case exact match (`$0.006239` / `10,383` prompt tokens on Llama 3.3 70B vs. `$0.030053` / `18,808` prompt tokens on Claude Haiku 5.5), and a targeted 2-case Claude Haiku 5.5 check confirmed live ephemeral prompt caching (`cache_creation_input_tokens=1138` on case 0, `cache_read_input_tokens=1138` on case 1). On live `UnderwritingAgent` (`ResponsesAgent`, compiled statelessly with `checkpointer=False` and `32,000`-char capped `HYBRID` **AI Search** or single-flight TTL-cached NumPy Delta cosine retrieval) evaluation with MLflow `3.18.0`, the initial **AI Search** run (`62f96e27a74c4491bb62f90e500d827e`) passed at `0.9867` overall (`0.9333` `correctness`, `1.0` `underwriting_conciseness`, `1.0` `policy_authority_and_pii_scorer`, `1.0` `retrieval_groundedness`, `1.0` `safety`), and the prior `$0/hr` verification run (`a35db4aa8c3e455cb62ef39f3fc9e3f3`, sample trace `tr-ea72e4131c240b428d94a42ced9029bc`, `15/15` `delta_cosine`, `0` active **AI Search** endpoints) passed at `0.9733` overall (`1.0` `correctness`, `0.8667` `underwriting_conciseness`, `1.0` `policy_authority_and_pii_scorer`, `1.0` `retrieval_groundedness`, `1.0` `safety`, with `min_correctness = 0.85`). `evaluate_agent.py` dynamically hydrates `EVAL-07` from live `get_quarantine_queue`, fails the gate on mixed `ai_search`/`delta_cosine` fallback when `prefer_vector_search=True`, and `scripts/rag_lifecycle.py` polls `/api/2.0/vector-search/indexes/{index_name}` directly with `Accept` and `X-Databricks-Workspace-Id` headers (also exposing `index_detailed_state` in `get_rag_status`) because `databricks-sdk 0.166.0` `VectorIndexStatus` drops `detailed_state`.
+- Avoids third-party vendor keys by default while enforcing deterministic Decimal discrepancy enrichment and `$1,000,000.00` bind refusal in Python before LLM synthesis.
 
 ## ADR 002: Native AI SQL parsing and typed VARIANT extraction over Loss Run PDFs
 
@@ -39,7 +39,7 @@ Scan `/loss_runs` and `/broker_emails` subfolders directly with `READ_FILES(CONC
 
 ## ADR 003: Selective Liquid Clustering on Silver/Gold analytical tables
 
-- **Status:** Accepted (M3 live on `silver_claims`, `silver_claim_reviews`, `gold_underwriting_summary`; M4 pending `silver_guideline_chunks`)
+- **Status:** Accepted (M3 live on `silver_claims`, `silver_claim_reviews`, `gold_underwriting_summary`; M4 live on `silver_guideline_chunks`)
 
 ### Context
 
@@ -47,15 +47,15 @@ Analytical queries filter underwriting metrics by geography (`region`), cohort (
 
 ### Decision
 
-Apply `CLUSTER BY` selectively on analytical Silver and Gold tables (`silver_claims` on `policy_id`, `silver_claim_reviews` on `claim_id`, `gold_underwriting_summary` on `(region, policy_year)`, and `silver_guideline_chunks` in M4) rather than small Bronze ingestion tables, while maintaining `delta.enableChangeDataFeed = true` on `silver_guideline_chunks` via incremental `MERGE` instead of `CREATE OR REPLACE TABLE`.
+Apply `CLUSTER BY` selectively on analytical Silver and Gold tables (`silver_claims` on `policy_id`, `silver_claim_reviews` on `claim_id`, `gold_underwriting_summary` on `(region, policy_year)`, and `silver_guideline_chunks` on `source_path`) rather than small Bronze ingestion tables, while maintaining `delta.enableChangeDataFeed = true` on `silver_guideline_chunks` via timestamp-gated caching (`LEFT ANTI JOIN tmp_cached_guideline_files` before `ai_prep_search`), dual-column hashing (`SHA2(CONCAT_WS(CHAR(0), chunk_to_retrieve, chunk_to_embed), 256)`), and incremental `MERGE ... WHEN MATCHED` (also repairing `NULL` or non-`1024` vectors) `... WHEN NOT MATCHED BY SOURCE THEN DELETE` instead of `CREATE OR REPLACE TABLE`.
 
 ### Consequences
 
-- Eliminates manual partition tuning and rigid partition rewrites on small-to-medium Delta tables while keeping `MERGE` updates incremental.
+- Eliminates manual partition tuning and rigid partition rewrites on small-to-medium Delta tables while keeping `MERGE` updates incremental and AI Search Change Data Feed history intact (`$0` embedding churn on unchanged manuals).
 
 ## ADR 004: Single-writer HITL state, telemetry boundary, and compute cost control
 
-- **Status:** Partially Implemented (M3 Single-Writer `silver_claims`, `silver_claim_reviews`, `v_effective_claims`, and `PAUSED` `insureops_data_pipeline` verified live; M4 to M6 pending)
+- **Status:** Partially Implemented (M3 Single-Writer tables and M4 `@mlflow.trace` + ephemeral AI Search + `$0/hr` Delta cosine fallback live; M5 HITL App pending)
 
 ### Context
 
@@ -64,8 +64,8 @@ Interactive analyst reviews and batch reconciliation jobs can collide under Delt
 ### Decision
 
 1. **Single-writer claims architecture:** `reconcile_claims.py` writes only to `silver_claims`; human review actions append exclusively via conditional `MERGE` to `silver_claim_reviews`; downstream queries read `v_effective_claims` (joining reviews with `r.reviewed_at >= c.source_extracted_at` so stale reviews never override newer extractions).
-2. **Zero-ingest telemetry default:** Capture generative AI latency, token counts, and `RETRIEVER` / `TOOL` / `AGENT` spans with MLflow 3 `@mlflow.trace`, configure `medallion_pipeline` to publish `event_log` into `${catalog}.${schema}.sdp_event_log` (`v_pipeline_health`), track HITL turnaround via Delta timestamps in `v_hitl_sla_aging`, and emit structured JSON stdout logs excluding tokens and PII. Defer Zerobus `telemetry_export_destinations` unless explicitly enabled for APM infrastructure telemetry.
-3. **Idle cost discipline:** Pause all job schedules under `dev`, keep Delta cosine similarity as the `$0/hr` RAG path when managed `STORAGE_OPTIMIZED` Vector Search endpoints are down (`ALL_DONE` teardown), and shut down the HITL Databricks App immediately after M5 interactive verification.
+2. **Zero-ingest telemetry default:** Capture generative AI latency, token counts, and `AGENT` / `EMBEDDING` / `RETRIEVER` / `LLM` / `TOOL` spans with MLflow 3 `@mlflow.trace` (retaining `OBO_USER_TOKEN` strictly in `ContextVar` outside traced arguments, scrubbing inline PII via `redact_span_pii`, and closing per-turn OBO HTTP sessions cached in `_OBO_TURN_CLIENTS` cleanly inside `_obo_turn_scope()` before streaming starts), centralize Databricks Statement Execution polling/cancellation/pagination inside `src/common/databricks_sql.py`, configure `medallion_pipeline` to publish `event_log` into `${catalog}.${schema}.sdp_event_log` (`v_pipeline_health`), track HITL turnaround via Delta timestamps in `v_hitl_sla_aging`, and emit structured JSON stdout logs excluding tokens and PII. Defer Zerobus `telemetry_export_destinations` unless explicitly enabled for APM infrastructure telemetry.
+3. **Idle cost discipline:** Pause all job schedules under `dev`, set `max_retries: 0` and `retry_on_timeout: false` on `rag_up` and `run_agent_eval` inside `resources/agent_eval.job.yml` so transient job failures never double-bill managed **AI Search** provisioning, unify `$0/hr` fallback retrieval onto short-TTL (`300s`) in-process NumPy `rank_chunks_by_cosine` over `silver_guideline_chunks` loaded once per TTL window instead of hitting SQL Warehouse per turn (while clamping `get_quarantine_queue.p_limit` to `1..200` and sizing `WorkspaceClient` HTTP pools to `32`), keep `insureops_agent_eval` tearing down via `run_if: ALL_DONE`, and shut down the HITL Databricks App immediately after M5 interactive verification.
 
 ### Consequences
 

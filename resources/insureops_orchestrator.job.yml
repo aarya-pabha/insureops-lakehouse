@@ -53,6 +53,18 @@ resources:
               schema: ${var.schema}
             warehouse_id: ${var.warehouse_id}
 
+        - task_key: prep_rag_chunks
+          sql_task:
+            file:
+              path: ../src/jobs/sql/02_prep_rag_chunks.sql
+              source: WORKSPACE
+            parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}
+              volume_path: "/Volumes/${var.catalog}/${var.schema}/raw_landing"
+              embedding_endpoint: ${var.embedding_endpoint}
+            warehouse_id: ${var.warehouse_id}
+
       environments:
         - environment_key: default_env
           spec:
