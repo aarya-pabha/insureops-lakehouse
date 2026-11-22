@@ -5,13 +5,26 @@ from __future__ import annotations
 import math
 import re
 from decimal import ROUND_HALF_UP, Decimal
-from typing import TypeGuard
+from typing import TYPE_CHECKING, Any, TypeGuard
 
-from pyspark.sql import Column, DataFrame
-from pyspark.sql import functions as F
-from pyspark.sql.types import DecimalType, NumericType
+if TYPE_CHECKING:
+    from pyspark.sql import Column, DataFrame
 
-DECIMAL_MONEY_TYPE = DecimalType(12, 2)
+try:
+    from pyspark.sql import Column, DataFrame
+    from pyspark.sql import functions as F
+    from pyspark.sql.types import DecimalType, NumericType
+
+    _HAS_PYSPARK = True
+    DECIMAL_MONEY_TYPE: Any = DecimalType(12, 2)
+except ModuleNotFoundError:  # pragma: no cover - exercised in PySpark-absent subprocess test
+    Column = Any  # type: ignore[misc,assignment]
+    DataFrame = Any  # type: ignore[misc,assignment]
+    F = None  # type: ignore[assignment]
+    DecimalType = None  # type: ignore[assignment]
+    NumericType = None  # type: ignore[assignment]
+    _HAS_PYSPARK = False
+    DECIMAL_MONEY_TYPE = None
 MAX_DECIMAL_12_2 = Decimal("9999999999.99")
 US_NUMERIC_BODY_PATTERN = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 COMMA_DEC_BODY_PATTERN = r"\d+,\d{1,2}"
@@ -114,6 +127,8 @@ def _currency_to_decimal_col(
     negative_as_null: bool,
 ) -> Column:
     """Build an ANSI-safe PySpark Column converting one column to DECIMAL(12, 2)."""
+    if not _HAS_PYSPARK or F is None or NumericType is None or DECIMAL_MONEY_TYPE is None:
+        raise ModuleNotFoundError("PySpark is required for parse_currency_columns().")
     col_ref = F.col(f"`{col_name.replace('`', '``')}`")
     if isinstance(df.schema[col_name].dataType, NumericType):
         raw_col: Column = col_ref
@@ -171,6 +186,8 @@ def parse_currency_columns(
     negative_as_null: bool = False,
 ) -> DataFrame:
     """Parse raw string or numeric currency columns into DecimalType(12, 2)."""
+    if not _HAS_PYSPARK or F is None or NumericType is None or DECIMAL_MONEY_TYPE is None:
+        raise ModuleNotFoundError("PySpark is required for parse_currency_columns().")
     if not cols:
         return df
 

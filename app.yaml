@@ -1,0 +1,21 @@
+command:
+  - python
+  - -m
+  - src.app.app
+env:
+  - name: DATABRICKS_WAREHOUSE_ID
+    valueFrom: sql-warehouse
+  - name: INSUREOPS_GUIDELINE_TABLE
+    valueFrom: guideline-chunks
+  - name: INSUREOPS_LLM_ENDPOINT
+    valueFrom: llm-endpoint
+  - name: INSUREOPS_EMBEDDING_ENDPOINT
+    valueFrom: embedding-endpoint
+  - name: MLFLOW_TRACKING_URI
+    value: "databricks"
+  - name: MLFLOW_EXPERIMENT_ID
+    valueFrom: experiment
+  - name: INSUREOPS_REQUIRE_OBO
+    value: "true"
+  - name: INSUREOPS_PREFER_VECTOR_SEARCH
+    value: "false"

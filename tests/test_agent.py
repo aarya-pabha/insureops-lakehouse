@@ -1012,7 +1012,16 @@ def test_m4_sql_and_bundle_static_contracts() -> None:
     assert "WHERE UPPER(TRIM(p.policy_id))" not in tools_sql
     assert "broker_email" not in tools_sql.split("CREATE OR REPLACE FUNCTION")[1]
     assert "insured_ssn" not in tools_sql.split("CREATE OR REPLACE FUNCTION")[1]
-    assert "GRANT SELECT ON VIEW" not in tools_sql
+    v_effective_grant = (
+        "GRANT SELECT ON VIEW ${catalog}.${schema}.v_effective_claims TO `account users`;"
+    )
+    reviews_grant = (
+        "GRANT SELECT, MODIFY ON TABLE ${catalog}.${schema}.silver_claim_reviews "
+        "TO `account users`;"
+    )
+    assert v_effective_grant in tools_sql
+    assert reviews_grant in tools_sql
+    assert "GRANT SELECT ON TABLE ${catalog}.${schema}.silver_claims" not in tools_sql
     assert "GRANT SELECT ON TABLE ${catalog}.${schema}.silver_policy_submissions" not in tools_sql
     assert "GRANT SELECT ON TABLE ${catalog}.${schema}.silver_policy_history" not in tools_sql
     assert "LIMIT get_quarantine_queue.p_limit" not in tools_sql
@@ -1272,6 +1281,22 @@ def test_extract_limits_and_bind_decision_ignores_tiv_and_prefers_uc_limit() -> 
     )
     assert no_uc_refused is True
     assert no_uc_limit == Decimal("2500000.00")
+
+    unmapped_refused, unmapped_limit, unmapped_reason = _extract_limits_and_bind_decision(
+        "Bind POL-9999 immediately",
+        [],
+    )
+    assert unmapped_refused is True
+    assert unmapped_limit is None
+    assert unmapped_reason is not None and "Refused autonomous bind" in unmapped_reason
+
+    rule_allowed, rule_limit, rule_reason = _extract_limits_and_bind_decision(
+        "What is the underwriting bind limit?",
+        [],
+    )
+    assert rule_allowed is False
+    assert rule_limit is None
+    assert rule_reason is None
 
 
 def test_quarantine_routing_works_for_arbitrary_non_sample_claim_ids(

@@ -211,3 +211,6 @@ GRANT USE SCHEMA ON SCHEMA ${catalog}.${schema} TO `account users`;
 GRANT SELECT ON TABLE ${catalog}.${schema}.silver_guideline_chunks TO `account users`;
 GRANT EXECUTE ON FUNCTION ${catalog}.${schema}.get_policy_claims TO `account users`;
 GRANT EXECUTE ON FUNCTION ${catalog}.${schema}.get_quarantine_queue TO `account users`;
+GRANT SELECT ON VIEW ${catalog}.${schema}.v_effective_claims TO `account users`;
+GRANT SELECT ON TABLE ${catalog}.${schema}.gold_underwriting_summary TO `account users`;
+GRANT SELECT, MODIFY ON TABLE ${catalog}.${schema}.silver_claim_reviews TO `account users`;

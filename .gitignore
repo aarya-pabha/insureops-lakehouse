@@ -40,8 +40,11 @@ Thumbs.db
 .idea/
 .vscode/
 
-# Local AI explainers, code graphs, security scratch, and runtime caches
+# Local AI explainers, design-skill scratch, code graphs, security scratch, and runtime caches
 .archify/
+.impeccable/
+DESIGN.md
+PRODUCT.md
 .gemini_security/
 graphify-out/
 .probe_cache.json

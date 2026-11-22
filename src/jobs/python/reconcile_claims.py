@@ -38,6 +38,7 @@ def _ensure_repo_root_on_sys_path() -> None:
 
 _ensure_repo_root_on_sys_path()
 
+from src.common.databricks_sql import validate_sql_identifier  # noqa: E402
 from src.common.financials import (  # noqa: E402
     DECIMAL_MONEY_TYPE,
     TRIM_CHARS,
@@ -76,11 +77,8 @@ _SILVER_CLAIMS_COMPARE_COLS: tuple[str, ...] = tuple(
 
 def _quote_ident(identifier: str) -> str:
     """Validate and quote a Unity Catalog identifier against injection or blank names."""
-    cleaned = identifier.strip()
-    if not cleaned or "." in cleaned:
-        raise ValueError(f"Invalid single-level SQL identifier: {identifier!r}")
-    escaped = cleaned.replace("`", "``")
-    return f"`{escaped}`"
+    cleaned = validate_sql_identifier(identifier.strip(), "identifier")
+    return f"`{cleaned}`"
 
 
 def filter_non_claim_rows(df: DataFrame) -> DataFrame:

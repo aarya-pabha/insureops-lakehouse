@@ -1100,7 +1100,7 @@ def test_cli_argument_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     script_path = REPO_ROOT / "src" / "jobs" / "python" / "reconcile_claims.py"
     cleaned_path = [p for p in sys.path if Path(p or ".").resolve() != REPO_ROOT.resolve()]
     monkeypatch.setattr(sys, "path", cleaned_path)
-    for mod in ("src", "src.common", "src.common.financials"):
+    for mod in ("src", "src.common", "src.common.databricks_sql", "src.common.financials"):
         monkeypatch.delitem(sys.modules, mod, raising=False)
     monkeypatch.chdir(tmp_path)
     ns: dict[str, object] = {"__name__": "databricks_exec_test"}

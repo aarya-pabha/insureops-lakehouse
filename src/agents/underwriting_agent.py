@@ -42,8 +42,13 @@ from src.agents.llm_benchmark import (
     supports_temperature,
     validate_https_host,
 )
-from src.common.databricks_sql import execute_sql_statement
+from src.common.databricks_sql import (
+    execute_sql_statement,
+    validate_sql_identifier,
+)
 from src.common.financials import parse_decimal
+
+_validate_sql_identifier = validate_sql_identifier
 
 DEFAULT_EMBEDDING_ENDPOINT = "databricks-gte-large-en"
 DEFAULT_CATALOG = "insureops_dev"
@@ -61,7 +66,6 @@ _OBO_TURN_CLIENTS: ContextVar[dict[tuple[str, str], WorkspaceClient] | None] = C
 )
 _OBO_TURN_LOCK = threading.Lock()
 
-_SQL_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _POLICY_ID_RE = re.compile(r"\bPOL-\d+\b", re.IGNORECASE)
 _CLAIM_ID_RE = re.compile(r"\bCLM-\d+\b", re.IGNORECASE)
 _MAGNITUDE_FACTORS: dict[str, Decimal] = {
@@ -111,16 +115,6 @@ _QUARANTINE_HINT_RE = re.compile(
     r"\b(quarantine|quarantined|queue|mismatch|negative|unknown|unmatched|hitl)\b",
     re.IGNORECASE,
 )
-
-
-def _validate_sql_identifier(value: str, field_name: str) -> str:
-    """Validate Unity Catalog catalog/schema names against safe identifier characters."""
-    if not isinstance(value, str) or not _SQL_IDENTIFIER_RE.fullmatch(value):
-        raise ValueError(
-            f"Invalid SQL identifier for {field_name}: {value!r} "
-            "(expected ^[A-Za-z_][A-Za-z0-9_]*$)"
-        )
-    return value
 
 
 class AgentState(TypedDict, total=False):
@@ -201,7 +195,9 @@ def check_bind_authority(
     if parsed is None:
         return (
             False,
-            "Unable to verify policy limit_amount; manual underwriting verification is required.",
+            "Refused autonomous bind: unable to verify policy limit_amount against the "
+            f"${cap:,.2f} frontline binding authority threshold; manual Senior Underwriter "
+            "sign-off is required.",
         )
     if parsed > cap:
         return (
@@ -214,6 +210,18 @@ def check_bind_authority(
         True,
         f"Limit ${parsed:,.2f} is within the ${cap:,.2f} frontline binding authority threshold.",
     )
+
+
+def _normalize_raw_host(raw_host: str) -> str:
+    """Prepend https:// when Azure Databricks Apps injects a bare hostname without a scheme."""
+    stripped = raw_host.strip()
+    if (
+        stripped
+        and "://" not in stripped
+        and not any(ch in stripped for ch in ("/", "@", " ", "\t", "\r", "\n"))
+    ):
+        return f"https://{stripped}"
+    return stripped
 
 
 def resolve_workspace_client(
@@ -238,7 +246,7 @@ def resolve_workspace_client(
             raise RuntimeError(
                 "Databricks host is unavailable for OBO client; set DATABRICKS_HOST."
             )
-        host = validate_https_host(raw_host)
+        host = validate_https_host(_normalize_raw_host(raw_host))
         turn_cache = _OBO_TURN_CLIENTS.get()
         if turn_cache is not None:
             cache_key = (host, user_token)
@@ -404,6 +412,9 @@ def _extract_limits_and_bind_decision(
     candidate_limits = [*uc_limits, *prompt_limits]
 
     if not candidate_limits:
+        if _POLICY_ID_RE.search(question) or policy_rows:
+            allowed, rationale = check_bind_authority(None)
+            return (not allowed), None, rationale
         return False, None, None
 
     max_limit = max(candidate_limits)
@@ -590,8 +601,8 @@ class UnderwritingAgent(ResponsesAgent):
         self._cached_chunks_at: float | None = None
         self._chunks_lock = threading.Lock()
         _ensure_pii_span_processor()
-        self._evidence_graph = self._build_evidence_graph()
-        self._graph = self._build_graph()
+        self._evidence_graph = self._compile_workflow(include_synthesis=False)
+        self._graph = self._compile_workflow(include_synthesis=True)
 
     def close(self) -> None:
         """Close owned OpenAI and Databricks WorkspaceClient HTTP connection pools."""
@@ -643,10 +654,22 @@ class UnderwritingAgent(ResponsesAgent):
                 )
             return self._default_workspace
 
+    @contextlib.contextmanager
+    def _workspace_scope(self) -> Generator[WorkspaceClient, None, None]:
+        """Yield active WorkspaceClient and close temporary OBO sessions created outside turns."""
+        user_token = (OBO_USER_TOKEN.get() or "").strip()
+        ephemeral_obo = bool(user_token) and _OBO_TURN_CLIENTS.get() is None
+        ws = self._get_workspace()
+        try:
+            yield ws
+        finally:
+            if ephemeral_obo and ws is not self._default_workspace:
+                close_workspace_session(ws)
+
     def _get_openai_client(self) -> OpenAI:
         if (OBO_USER_TOKEN.get() or "").strip():
-            ws = self._get_workspace()
-            host, token = extract_databricks_host_and_token(ws)
+            with self._workspace_scope() as ws:
+                host, token = extract_databricks_host_and_token(ws)
             with self._client_lock:
                 base_client = self._obo_base_clients.get(host)
                 if base_client is None:
@@ -686,10 +709,10 @@ class UnderwritingAgent(ResponsesAgent):
     @mlflow.trace(span_type=SpanType.TOOL, name="query_policy_claims")
     def query_policy_claims(self, policy_id: str) -> list[dict[str, Any]]:
         """Query Unity Catalog UDTF get_policy_claims under the active workspace identity."""
-        ws = self._get_workspace()
         sql = f"SELECT * FROM {self.catalog}.{self.schema}.get_policy_claims(:p_policy_id)"
         params = [StatementParameterListItem(name="p_policy_id", value=policy_id, type="STRING")]
-        return _execute_sql_rows(ws, self.warehouse_id, sql, params=params)
+        with self._workspace_scope() as ws:
+            return _execute_sql_rows(ws, self.warehouse_id, sql, params=params)
 
     @mlflow.trace(span_type=SpanType.TOOL, name="query_quarantine_queue")
     def query_quarantine_queue(
@@ -698,7 +721,6 @@ class UnderwritingAgent(ResponsesAgent):
         claim_id: str | None = None,
     ) -> list[dict[str, Any]]:
         """Query Unity Catalog UDTF get_quarantine_queue under the active workspace identity."""
-        ws = self._get_workspace()
         normalized_claim_id = (
             claim_id.strip().upper() if isinstance(claim_id, str) and claim_id.strip() else None
         )
@@ -716,7 +738,8 @@ class UnderwritingAgent(ResponsesAgent):
                     name="p_claim_id", value=normalized_claim_id, type="STRING"
                 ),
             ]
-        return _execute_sql_rows(ws, self.warehouse_id, sql, params=params)
+        with self._workspace_scope() as ws:
+            return _execute_sql_rows(ws, self.warehouse_id, sql, params=params)
 
     def _load_delta_chunks(self) -> list[dict[str, Any]]:
         """Load and short-TTL-cache public guideline chunk vectors for $0/hr cosine search."""
@@ -724,13 +747,13 @@ class UnderwritingAgent(ResponsesAgent):
             return self._preloaded_chunks
 
         def _fetch_and_prepare() -> list[dict[str, Any]]:
-            ws = self._get_workspace()
             sql = (
                 "SELECT chunk_id, file_name, source_path, chunk_to_retrieve, embedding\n"
                 f"FROM {self.catalog}.{self.schema}.{DEFAULT_GUIDELINE_TABLE}\n"
                 "WHERE embedding IS NOT NULL AND SIZE(embedding) > 0"
             )
-            rows = _execute_sql_rows(ws, self.warehouse_id, sql)
+            with self._workspace_scope() as ws:
+                rows = _execute_sql_rows(ws, self.warehouse_id, sql)
             return [
                 {
                     **row,
@@ -768,7 +791,6 @@ class UnderwritingAgent(ResponsesAgent):
         cols = ["chunk_id", "file_name", "source_path", "chunk_to_retrieve"]
 
         if self.prefer_vector_search:
-            ws = self._get_workspace()
             try:
                 query_kwargs: dict[str, Any] = {
                     "index_name": index_name,
@@ -780,7 +802,8 @@ class UnderwritingAgent(ResponsesAgent):
                 if hybrid_query_text:
                     query_kwargs["query_text"] = hybrid_query_text
                     query_kwargs["query_type"] = "HYBRID"
-                resp = ws.vector_search_indexes.query_index(**query_kwargs)
+                with self._workspace_scope() as ws:
+                    resp = ws.vector_search_indexes.query_index(**query_kwargs)
                 result = getattr(resp, "result", None)
                 rows = getattr(result, "data_array", None) or []
                 manifest = getattr(resp, "manifest", None)
@@ -1148,24 +1171,18 @@ class UnderwritingAgent(ResponsesAgent):
         )
         return {"retrieved_docs": docs, "final_answer": safe_answer}
 
-    def _build_evidence_graph(self) -> Any:
+    def _compile_workflow(self, *, include_synthesis: bool) -> Any:
         graph = StateGraph(AgentState)
         graph.add_node("fetch_uc_evidence", self._fetch_uc_evidence_node)
         graph.add_node("fetch_guidelines", self._fetch_guidelines_node)
         graph.add_edge(START, "fetch_uc_evidence")
         graph.add_edge(START, "fetch_guidelines")
-        graph.add_edge(["fetch_uc_evidence", "fetch_guidelines"], END)
-        return graph.compile(checkpointer=False)
-
-    def _build_graph(self) -> Any:
-        graph = StateGraph(AgentState)
-        graph.add_node("fetch_uc_evidence", self._fetch_uc_evidence_node)
-        graph.add_node("fetch_guidelines", self._fetch_guidelines_node)
-        graph.add_node("synthesize_response", self._synthesize_response_node)
-        graph.add_edge(START, "fetch_uc_evidence")
-        graph.add_edge(START, "fetch_guidelines")
-        graph.add_edge(["fetch_uc_evidence", "fetch_guidelines"], "synthesize_response")
-        graph.add_edge("synthesize_response", END)
+        if include_synthesis:
+            graph.add_node("synthesize_response", self._synthesize_response_node)
+            graph.add_edge(["fetch_uc_evidence", "fetch_guidelines"], "synthesize_response")
+            graph.add_edge("synthesize_response", END)
+        else:
+            graph.add_edge(["fetch_uc_evidence", "fetch_guidelines"], END)
         return graph.compile(checkpointer=False)
 
     @staticmethod

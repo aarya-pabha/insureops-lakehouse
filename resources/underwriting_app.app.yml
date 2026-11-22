@@ -1,0 +1,39 @@
+# Milestone 5: Interactive HITL Underwriting Workbench & Agent Desk (Databricks App with OBO)
+resources:
+  experiments:
+    insureops_hitl_experiment:
+      name: /Users/${workspace.current_user.userName}/insureops_hitl_app_${bundle.target}
+
+  apps:
+    insureops_hitl_app:
+      name: ${var.app_name}
+      description: "InsureOps HITL Underwriting Workbench and ResponsesAgent Desk (OBO)"
+      source_code_path: ..
+      user_api_scopes:
+        - sql
+        - model-serving
+      resources:
+        - name: sql-warehouse
+          sql_warehouse:
+            id: ${var.warehouse_id}
+            permission: CAN_USE
+        - name: guideline-chunks
+          uc_securable:
+            securable_full_name: ${var.catalog}.${var.schema}.silver_guideline_chunks
+            securable_type: TABLE
+            permission: SELECT
+        - name: llm-endpoint
+          serving_endpoint:
+            name: ${var.llm_endpoint}
+            permission: CAN_QUERY
+        - name: embedding-endpoint
+          serving_endpoint:
+            name: ${var.embedding_endpoint}
+            permission: CAN_QUERY
+        - name: experiment
+          experiment:
+            experiment_id: ${resources.experiments.insureops_hitl_experiment.id}
+            permission: CAN_EDIT
+      permissions:
+        - group_name: users
+          level: CAN_USE

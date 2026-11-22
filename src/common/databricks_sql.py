@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import re
 import time
 from collections.abc import Callable
 from typing import Any
@@ -17,6 +18,17 @@ from databricks.sdk.service.sql import (
 
 _ACTIVE_STATES = frozenset({"PENDING", "RUNNING"})
 _FAILED_STATES = frozenset({"FAILED", "CANCELED", "CLOSED"})
+_SQL_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def validate_sql_identifier(value: str, field_name: str = "identifier") -> str:
+    """Validate Unity Catalog catalog/schema names against safe identifier characters."""
+    if not isinstance(value, str) or not _SQL_IDENTIFIER_RE.fullmatch(value):
+        raise ValueError(
+            f"Invalid SQL identifier for {field_name}: {value!r} "
+            "(expected ^[A-Za-z_][A-Za-z0-9_]*$)"
+        )
+    return value
 
 
 def sql_state_name(resp: Any) -> str:

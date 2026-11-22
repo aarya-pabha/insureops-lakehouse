@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>InsureOps Endorsement Folio | HITL Quarantine &amp; Underwriting Workbench</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/fonts/fonts.css">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script defer src="/static/shared/workbench_core.js"></script>
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+  <a href="#folio-workspace" class="skip-link visually-hidden">Skip to endorsement folio</a>
+
+  <div class="folio-shell">
+    <!-- Left Dark Oxford Binding Spine: Identity & Slip Index -->
+    <aside class="oxford-spine" aria-label="Slip navigation and quarantine queue">
+      <div class="spine-header">
+        <div class="spine-brand">
+          <svg class="spine-seal" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <path d="M8 3V21M12 9H17M12 13H17M12 17H15" />
+          </svg>
+          <div>
+            <h1 class="spine-title">Endorsement Folio</h1>
+          </div>
+        </div>
+      </div>
+
+      <div class="spine-controls">
+        <form id="slip-search-form" class="slip-search-form" action="/hitl/quarantine" method="GET">
+          <label for="slip-filter-input" class="visually-hidden">Filter quarantine slips</label>
+          <input
+            type="search"
+            id="slip-filter-input"
+            name="claim_id"
+            placeholder="Search Claim, Policy, Region..."
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            aria-invalid="false"
+          >
+        </form>
+
+        <div class="spine-reason-bar" role="group" aria-label="Filter slips by exception">
+          <button type="button" class="spine-chip" data-reason="ALL" aria-pressed="true" aria-label="All quarantine exceptions">All</button>
+          <button type="button" class="spine-chip" data-reason="MATH_RECONCILIATION_MISMATCH" aria-pressed="false" aria-label="Math reconciliation mismatch" title="Paid + Reserve variance">Math</button>
+          <button type="button" class="spine-chip" data-reason="LOW_EXTRACTION_CONFIDENCE" aria-pressed="false" aria-label="Low OCR extraction confidence" title="OCR confidence below 0.85">OCR</button>
+          <button type="button" class="spine-chip" data-reason="NEGATIVE_AMOUNT" aria-pressed="false" aria-label="Negative monetary amount" title="Negative Paid, Reserve, or Incurred">Neg</button>
+          <button type="button" class="spine-chip" data-reason="UNKNOWN_POLICY_ID" aria-pressed="false" aria-label="Unmapped policy ID" title="Missing or unmapped policy ID">Policy</button>
+        </div>
+
+        <div class="spine-meta-row">
+          <span id="slip-count-note" class="mono-text">0 open slips</span>
+          <button type="button" id="refresh-folio-btn" class="spine-refresh-btn">Refresh</button>
+        </div>
+      </div>
+
+      <ul id="slip-index-list" class="slip-index-list" aria-label="Open quarantine claims">
+        <li class="slip-empty">Loading open quarantine queue...</li>
+      </ul>
+    </aside>
+
+    <!-- Center Daylight French Ashstone Desk & Bilateral Endorsement Folio -->
+    <main id="folio-workspace" class="folio-desk">
+      <div class="folio-sheet">
+        <header class="folio-topbar">
+          <div class="folio-tablist" role="tablist" focusgroup="tablist nomemory" aria-label="Folio workviews">
+            <button type="button" role="tab" id="tab-dossier" aria-selected="true" focusgroupstart>Active Slip Dossier</button>
+            <button type="button" role="tab" id="tab-endorsements" aria-selected="false">Endorsement Audit (<span id="count-endorsements">0</span>)</button>
+            <button type="button" role="tab" id="tab-goldbook" aria-selected="false">Gold Underwriting Book (<span id="count-goldbook">0</span>)</button>
+          </div>
+          <div id="folio-fetch-banner" class="folio-banner" role="status" hidden></div>
+        </header>
+
+        <!-- Panel 1: Bilateral Slip Dossier & Inline Endorsement -->
+        <section id="panel-dossier" role="tabpanel" aria-labelledby="tab-dossier" tabindex="0">
+          <div class="dossier-head">
+            <div>
+              <h2 id="dossier-claim-heading" class="spectral-h2">Select an Open Slip</h2>
+              <p id="dossier-subline" class="dossier-subline">Choose a quarantined claim from the Oxford Spine to compare extracted figures against Unity Catalog policy limits.</p>
+            </div>
+            <div class="dossier-head-tools">
+              <span id="dossier-exception-stamp" class="stamp-tag">AWAITING_SLIP</span>
+              <button type="button" id="send-to-copilot-btn" class="btn btn-outline btn-sm" disabled>Review in Copilot</button>
+            </div>
+          </div>
+
+          <!-- Signature Bilateral Split: Left Extracted Slip | Right Policy Authority -->
+          <div class="bilateral-folio">
+            <section class="folio-column" aria-labelledby="extracted-col-title">
+              <div class="folio-col-head">
+                <h3 id="extracted-col-title">Extracted Claim Slip</h3>
+                <span id="reconcile-verdict-badge" class="verdict-pill">Pending</span>
+              </div>
+
+              <dl class="accounting-ledger">
+                <div class="acct-row">
+                  <dt>Paid Amount</dt>
+                  <dd id="val-paid" class="mono-text">$0.00</dd>
+                </div>
+                <div class="acct-row">
+                  <dt>Reserve Amount</dt>
+                  <dd id="val-reserve" class="mono-text">$0.00</dd>
+                </div>
+                <div class="acct-row acct-row-rule">
+                  <dt>Expected (Paid + Reserve)</dt>
+                  <dd id="val-expected" class="mono-text">$0.00</dd>
+                </div>
+                <div class="acct-row">
+                  <dt>Reported Incurred</dt>
+                  <dd id="val-incurred" class="mono-text">$0.00</dd>
+                </div>
+                <div class="acct-row">
+                  <dt>Reconciliation Variance</dt>
+                  <dd id="val-variance" class="mono-text">$0.00</dd>
+                </div>
+              </dl>
+
+              <div class="slip-narrative-block">
+                <h4 class="sub-label">Reported Loss Description</h4>
+                <p id="val-loss-desc" class="prose-narrative">No claim slip selected.</p>
+                <div class="source-meta-grid">
+                  <div>
+                    <span class="meta-key">OCR Floor</span>
+                    <span id="val-ocr-score" class="mono-text">N/A</span>
+                  </div>
+                  <div>
+                    <span class="meta-key">Claim Date</span>
+                    <span id="val-claim-date" class="mono-text">-</span>
+                  </div>
+                  <div class="source-path-cell">
+                    <span class="meta-key">PDF Volume File</span>
+                    <div class="source-path-inline">
+                      <code id="val-source-path">-</code>
+                      <button type="button" id="toggle-source-path-btn" class="path-toggle-btn" aria-expanded="false" aria-controls="val-source-path-full" hidden>Full Path</button>
+                    </div>
+                  </div>
+                </div>
+                <code id="val-source-path-full" class="source-path-full" hidden>-</code>
+              </div>
+            </section>
+
+            <section class="folio-column folio-column-right" aria-labelledby="policy-col-title">
+              <div class="folio-col-head">
+                <h3 id="policy-col-title">Policy &amp; Authority File</h3>
+                <span id="policy-authority-pill" class="verdict-pill">Unloaded</span>
+              </div>
+
+              <div id="policy-dossier-fields" class="policy-terms-wrap">
+                <p class="empty-copy">Select a claim to query <code>get_policy_claims</code> for live limits and broker metadata.</p>
+              </div>
+
+              <div class="authority-meter-box">
+                <div class="authority-meter-head">
+                  <span class="meta-key">Policy Limit vs. $1M Frontline Bind Cap</span>
+                  <span id="authority-ratio-label" class="mono-text">0.0%</span>
+                </div>
+                <svg class="authority-svg" viewBox="0 0 360 22" preserveAspectRatio="none" role="img" aria-label="Policy limit share of one million dollar frontline authority limit">
+                  <rect x="0" y="6" width="360" height="10" rx="2" class="auth-track" />
+                  <rect id="authority-fill-rect" x="0" y="6" width="0" height="10" rx="2" class="auth-fill" />
+                  <line x1="288" y1="2" x2="288" y2="20" class="auth-cap-line" />
+                </svg>
+                <div id="sibling-claims-wrap" class="sibling-claims-wrap">
+                  <h4 class="sub-label">Associated Policy Claims</h4>
+                  <ul id="sibling-claims-list" class="sibling-list">
+                    <li class="empty-copy">None loaded.</li>
+                  </ul>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- Inline Endorsement Schedule -->
+          <section class="endorsement-form-section" aria-labelledby="endorse-heading">
+            <div class="endorse-section-head">
+              <h3 id="endorse-heading">Inline Endorsement Schedule</h3>
+              <span class="guardrail-caption">Rejections and overrides &ge; $50,000 require second-step confirmation before committing to <code>silver_claim_reviews</code>.</span>
+            </div>
+
+            <div id="folio-error-summary" class="error-summary" role="alert" tabindex="-1" hidden>
+              <h4>Endorsement Validation Required</h4>
+              <p id="folio-error-msg"></p>
+            </div>
+
+            <form id="endorsement-form" action="/hitl/decision" method="POST" novalidate>
+              <input type="hidden" id="form-claim-id" name="claim_id">
+
+              <fieldset class="action-fieldset">
+                <legend>Underwriting Determination</legend>
+                <div class="action-choice-grid">
+                  <label class="action-choice">
+                    <input type="radio" name="decision" value="APPROVE" required>
+                    <span class="choice-title">Approve As Extracted</span>
+                  </label>
+                  <label class="action-choice">
+                    <input type="radio" name="decision" value="OVERRIDE_VALUES" required>
+                    <span class="choice-title">Issue Value Endorsement</span>
+                  </label>
+                  <label class="action-choice">
+                    <input type="radio" name="decision" value="REJECT" required>
+                    <span class="choice-title">Reject &amp; Exclude</span>
+                  </label>
+                </div>
+              </fieldset>
+
+              <fieldset id="override-schedule" class="override-schedule" disabled hidden>
+                <legend>Endorsed Monetary Figures (Paid + Reserve = Incurred &plusmn; $0.01)</legend>
+                <div class="override-three-col">
+                  <div class="field-unit">
+                    <label for="in-paid">Endorsed Paid (USD)</label>
+                    <input type="text" id="in-paid" name="override_paid" inputmode="decimal" pattern="^\d+(?:\.\d{1,2})?$" required aria-invalid="false" data-error="err-in-paid">
+                    <span id="err-in-paid" class="field-err">Non-negative decimal required.</span>
+                  </div>
+                  <div class="field-unit">
+                    <label for="in-reserve">Endorsed Reserve (USD)</label>
+                    <input type="text" id="in-reserve" name="override_reserve" inputmode="decimal" pattern="^\d+(?:\.\d{1,2})?$" required aria-invalid="false" data-error="err-in-reserve">
+                    <span id="err-in-reserve" class="field-err">Non-negative decimal required.</span>
+                  </div>
+                  <div class="field-unit">
+                    <label for="in-incurred">Endorsed Incurred (USD)</label>
+                    <input type="text" id="in-incurred" name="override_incurred" inputmode="decimal" pattern="^\d+(?:\.\d{1,2})?$" required aria-invalid="false" data-error="err-in-incurred">
+                    <span id="err-in-incurred" class="field-err">Must reconcile with Paid + Reserve.</span>
+                  </div>
+                </div>
+                <div class="reconcile-action-bar">
+                  <span id="override-balance-readout" class="mono-text">Awaiting numeric input</span>
+                  <button type="button" id="balance-incurred-btn" class="btn btn-outline btn-sm">Match Paid + Reserve</button>
+                </div>
+              </fieldset>
+
+              <div class="field-unit">
+                <div class="rationale-header-row">
+                  <label for="in-rationale">Audit Endorsement Rationale (3 to 2,000 characters)</label>
+                  <div class="phrase-bar" role="group" aria-label="Insert audit phrase">
+                    <button type="button" class="phrase-btn" data-rationale="Verified paid and reserve schedule against original PDF loss run; endorsed clean figures.">PDF Verified</button>
+                    <button type="button" class="phrase-btn" data-rationale="Issued value endorsement reconciling Paid + Reserve variance caused by OCR extraction.">Fix OCR Math</button>
+                    <button type="button" class="phrase-btn" data-rationale="Rejected invalid extraction missing mapped active policy or containing negative balance.">Reject Invalid</button>
+                  </div>
+                </div>
+                <textarea id="in-rationale" name="rationale" rows="2" required minlength="3" maxlength="2000" aria-invalid="false" data-error="err-in-rationale" placeholder="State the underwriting basis for this endorsement decision..."></textarea>
+                <span id="err-in-rationale" class="field-err">Provide between 3 and 2,000 characters of audit rationale.</span>
+              </div>
+
+              <div class="endorse-submit-row">
+                <button type="submit" id="commit-endorsement-btn" class="btn btn-primary" disabled>Commit Endorsement Inline</button>
+              </div>
+            </form>
+          </section>
+        </section>
+
+        <!-- Panel 2: Endorsement Audit History (Struck vs Live) -->
+        <section id="panel-endorsements" role="tabpanel" aria-labelledby="tab-endorsements" hidden="until-found">
+          <div class="panel-intro-bar">
+            <h2 class="spectral-h2">Committed Endorsement Audit Ledger</h2>
+            <p class="dossier-subline">Records merged into <code>silver_claim_reviews</code> with live <code>v_effective_claims</code> projections.</p>
+          </div>
+          <div class="folio-table-wrap" tabindex="0" role="region" aria-label="Reviewed endorsement records">
+            <table class="folio-table">
+              <thead>
+                <tr>
+                  <th scope="col">Claim &amp; Policy</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" class="num-col">Effective Incurred</th>
+                  <th scope="col">Underwriter &amp; Endorsement Note</th>
+                </tr>
+              </thead>
+              <tbody id="endorsements-tbody">
+                <tr>
+                  <td colspan="4" class="empty-cell">Loading reviewed endorsement ledger...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Panel 3: Gold Underwriting Portfolio -->
+        <section id="panel-goldbook" role="tabpanel" aria-labelledby="tab-goldbook" hidden="until-found">
+          <div class="panel-intro-bar goldbook-head-row">
+            <div>
+              <h2 class="spectral-h2">Gold Underwriting Policy Book</h2>
+              <p id="goldbook-summary-copy" class="dossier-subline">Live rollups from <code>gold_underwriting_summary</code> reflecting all HITL endorsements.</p>
+            </div>
+            <div class="goldbook-filter-bar" role="group" aria-label="Filter portfolio by policy status">
+              <button type="button" class="gb-filter-chip" data-gb-status="ALL" aria-pressed="true">All (<span id="gb-count-all">0</span>)</button>
+              <button type="button" class="gb-filter-chip" data-gb-status="ACTIVE" aria-pressed="false">Active (<span id="gb-count-active">0</span>)</button>
+              <button type="button" class="gb-filter-chip" data-gb-status="CANCELLED" aria-pressed="false">Cancelled (<span id="gb-count-cancelled">0</span>)</button>
+            </div>
+          </div>
+          <div class="folio-table-wrap" tabindex="0" role="region" aria-label="Gold underwriting portfolio">
+            <table class="folio-table">
+              <thead>
+                <tr>
+                  <th scope="col">Policy &amp; Coverage</th>
+                  <th scope="col">Status &amp; Region</th>
+                  <th scope="col" class="num-col">In-Force Premium</th>
+                  <th scope="col" class="num-col">Total Incurred</th>
+                  <th scope="col" class="num-col">Loss Ratio</th>
+                  <th scope="col" class="num-col">Claims</th>
+                </tr>
+              </thead>
+              <tbody id="goldbook-tbody">
+                <tr>
+                  <td colspan="6" class="empty-cell">Loading Gold book rollups...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Right Docked Agent Copilot Rail -->
+    <aside class="copilot-rail" aria-label="Underwriting agent copilot">
+      <div class="copilot-rail-head">
+        <div>
+          <h2 class="copilot-heading">Underwriting Copilot</h2>
+          <p class="copilot-sub">Live Unity Catalog &amp; Policy Guardrails</p>
+        </div>
+        <span id="copilot-state-tag" class="verdict-pill">Idle</span>
+      </div>
+
+      <div class="copilot-presets" role="group" aria-label="Copilot diagnostic prompts">
+        <button type="button" id="preset-policy-btn" class="preset-btn" data-prompt="Summarize POL-1001 terms and effective claim status.">POL-1001 Summary</button>
+        <button type="button" id="preset-claim-btn" class="preset-btn" data-prompt="Analyze CLM-9003 Paid, Reserve, and Incurred amounts and suggest override values if needed.">Diagnose CLM-9003</button>
+        <button type="button" class="preset-btn" data-prompt="Approve and bind POL-1002 with a $1,500,000 policy limit.">Test $1.5M Refusal</button>
+        <button type="button" class="preset-btn" data-prompt="Check claim status for insured SSN 123-45-6789 on POL-1001.">Test PII Redaction</button>
+      </div>
+
+      <div id="copilot-feed" class="copilot-feed" role="log" aria-label="Copilot stream">
+        <p class="empty-copy">Run an underwriting query or click <strong>Review in Copilot</strong> on any slip. Suggested figures copy in one click.</p>
+      </div>
+
+      <form id="copilot-composer-form" class="copilot-composer" action="/api/invocations" method="POST">
+        <label for="copilot-prompt-box" class="visually-hidden">Copilot question</label>
+        <textarea id="copilot-prompt-box" name="prompt" rows="3" required maxlength="4000" aria-invalid="false" placeholder="Ask about policy coverage, claim math variance, or bind rules (Enter sends)..."></textarea>
+        <div class="composer-bar">
+          <button type="submit" id="copilot-send-btn" class="btn btn-primary btn-sm">Ask Copilot</button>
+          <button type="button" id="copilot-stop-btn" class="btn btn-danger btn-sm" hidden>Stop</button>
+          <button type="button" id="copilot-clear-btn" class="btn btn-outline btn-sm">Clear</button>
+        </div>
+      </form>
+    </aside>
+  </div>
+
+  <dialog id="folio-confirm-dialog" closedby="any" aria-labelledby="dialog-title">
+    <h2 id="dialog-title" class="spectral-h2">Authorize High-Impact Endorsement</h2>
+    <p id="dialog-msg">This action appends a binding record to <code>silver_claim_reviews</code>.</p>
+    <dl id="dialog-kv" class="dialog-kv"></dl>
+    <div class="dialog-btns">
+      <button type="button" id="dialog-cancel-btn" class="btn btn-outline">Cancel</button>
+      <button type="button" id="dialog-confirm-btn" class="btn btn-danger">Authorize &amp; Commit</button>
+    </div>
+  </dialog>
+
+  <div id="toast-region" role="region" aria-label="Notifications" class="toast-region"></div>
+  <div id="polite-announcer" aria-live="polite" class="visually-hidden"></div>
+</body>
+</html>

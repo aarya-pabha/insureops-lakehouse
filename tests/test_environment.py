@@ -83,6 +83,8 @@ def test_local_spark_udf_uses_python_3_12_worker(spark_session) -> None:
         "mlflow",
         "langgraph",
         "databricks.sdk",
+        "fastapi",
+        "uvicorn",
         "src",
     ],
 )
@@ -92,14 +94,15 @@ def test_core_dependencies_importable(module_name: str) -> None:
     assert module is not None
 
 
-def test_app_dependencies_isolated_to_app_extra() -> None:
-    """Keep FastAPI/Uvicorn in [project.optional-dependencies].app out of M4 batch wheels."""
-    pyproject = tomllib.loads(
-        (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
-    )
+def test_app_dependencies_in_core_and_no_requirements_txt() -> None:
+    """Keep FastAPI/Uvicorn in core dependencies for uv Databricks Apps and avoid pip fallback."""
+    repo_root = Path(__file__).resolve().parents[1]
+    pyproject = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
     core_deps = [dep.lower() for dep in pyproject["project"]["dependencies"]]
-    app_deps = [dep.lower() for dep in pyproject["project"]["optional-dependencies"]["app"]]
+    dev_deps = [dep.lower() for dep in pyproject["project"]["optional-dependencies"]["dev"]]
 
-    assert not any(dep.startswith(("fastapi", "uvicorn")) for dep in core_deps)
-    assert any(dep.startswith("fastapi") for dep in app_deps)
-    assert any(dep.startswith("uvicorn") for dep in app_deps)
+    assert any(dep.startswith("fastapi") for dep in core_deps)
+    assert any(dep.startswith("uvicorn") for dep in core_deps)
+    assert not any(dep.startswith("pyspark") for dep in core_deps)
+    assert any(dep.startswith("pyspark") for dep in dev_deps)
+    assert not (repo_root / "requirements.txt").exists()
