@@ -2,7 +2,7 @@
 
 Local generators populate synthetic commercial property and casualty fixtures in `data/samples/` (excluded from Git via `.gitignore`). Upload these fixtures to the Unity Catalog Volume in your target environment before running Milestone 2 and Milestone 3 ingestion pipelines.
 
-## Planned directory structure (Milestone 1+)
+## Directory structure
 
 ```text
 data/samples/
@@ -24,7 +24,7 @@ Upload local fixtures into your isolated `dev` Volume path (`insureops_dev.under
 databricks fs cp -r --overwrite ./data/samples/ dbfs:/Volumes/insureops_dev/underwriting/raw_landing/ --profile dev
 ```
 
-For Milestone 1 automation, `scripts/upload_samples.py` (`M1`) uploads only the data subdirectories so `data/samples/README.md` stays out of the Volume root.
+`scripts/upload_samples.py` uploads only the data subdirectories so `data/samples/README.md` stays out of the Volume root.
 
 Verify uploaded files cleanly via Databricks CLI:
 

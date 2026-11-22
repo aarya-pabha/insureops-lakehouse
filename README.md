@@ -2,19 +2,19 @@
 
 Commercial underwriting data engineering and generative AI platform built on Azure Databricks, currently being rebuilt cleanly on branch `feat/insureops-v2` across incremental learning milestones.
 
-## Repository status (Milestone 6 Complete)
+## Repository status (Milestones 1 to 7 Complete)
 
-Legacy starter stubs from initial commit `c5d8777` are removed on `feat/insureops-v2`, and Milestones 1 through 6 are live and verified on `dev`: Python `3.12` packaging (`pyproject.toml`, `uv.lock`, `.python-version`), GitHub CI templates (`.github/workflows/deploy_bundle.yml`), `249` passing offline unit tests across PySpark `4.3` ANSI, SQL contracts, security hardening, agent guardrails, the FastAPI HITL Databricks App, and M6 governance/BI/Genie contracts, workspace capability probing and SQL tooling (`scripts/probe_workspace.py`, `scripts/deploy_sql.py`, `scripts/upload_samples.py`), shared PySpark-optional `DECIMAL(12, 2)` parsing and Databricks SQL polling (`src/common/financials.py`, `src/common/databricks_sql.py`), seeded synthetic fixtures (`data/generate_samples.py`), Unity Catalog namespace and Volume provisioning (`insureops_dev.underwriting.raw_landing`), the Serverless Lakeflow Spark Declarative Pipeline (`src/pipelines/transforms.py`, `src/pipelines/sdp_medallion.py`, `resources/medallion_pipeline.pipeline.yml`) producing `bronze_policy_events` (`18`), `bronze_sov_assets` (`18`), `silver_policy_submissions` (`9` active policies via Auto CDC SCD Type 1), `silver_policy_history` (`15` versioned rows via Auto CDC SCD Type 2), `silver_sov_assets` (`18`), and `sdp_event_log`, the Serverless data pipeline `insureops_data_pipeline` (`resources/insureops_orchestrator.job.yml`, `src/jobs/sql/01_extract_documents.sql`, `src/jobs/python/reconcile_claims.py`, `src/jobs/sql/03_build_gold_summary.sql`, `src/jobs/sql/02_prep_rag_chunks.sql`) producing `bronze_raw_files` (`12`), `bronze_extracted_claims` (`10`), `silver_classified_emails` (`8`), `silver_claims` (`10`), `silver_claim_reviews` (`0` open demo rows after live write/409 verification), `v_effective_claims` (`10`), `gold_underwriting_summary` (`10`), and `silver_guideline_chunks` (`4` chunks with `1024`-d `databricks-gte-large-en` vectors, retrieve+embed `content_hash`, vector-repair `MERGE`, and `delta.enableChangeDataFeed = true`), Unity Catalog agent tools and HITL grants (`src/setup/sql/01_uc_agent_tools.sql`), the parallel Open (`databricks-meta-llama-3-3-70b-instruct`) vs. Closed (`databricks-claude-haiku-5-5`) structured benchmark (`100.00%` on `15` cases), idempotent **AI Search** lifecycle CLI (`scripts/rag_lifecycle.py`), stateless LangGraph `ResponsesAgent` (`src/agents/underwriting_agent.py`) and MLflow `3.18.0` `mlflow.genai.evaluate()` gate (`src/agents/evaluate_agent.py`: `0.9733` `$0/hr` Delta cosine / `0.9867` AI Search), the FastAPI + Endorsement Folio HITL Databricks App (`insureops-uw-ampabha`, compute `STOPPED`, `0` active **AI Search** endpoints), Unity Catalog schema-scoped ABAC governance (`src/setup/sql/02_uc_abac_governance.sql`: user-owned governed tags `pii_scope` and `region_scope`, deterministic `mask_pii` and `filter_eu_region` UDFs, and `TO \`account users\` EXCEPT \`${admin_principal}\`` policies verified live), YAML `1.1` Metric View (`src/setup/sql/03_metric_views.sql`: `mv_underwriting_kpis` with `5` dimensions including `currency`, `MEASURE()` ratio composition, and `cumulative_incurred` window), DABs-deployed AI/BI Lakeview dashboard (`src/bi/underwriting_dashboard.lvdash.json`, `resources/underwriting_dashboard.dashboard.yml`, live ID `01f1e6a677db1ab9b4e3e3540c06fef8`), and parameterized Genie Space v2 + canonical multiset evaluator (`src/bi/genie_space_template.json`, `data/golden/genie_eval_questions.json`, `scripts/deploy_genie.py`: `10/10` = `100.00%` on live space `01f1e6a86e601d46823961f8a79dc200`). Milestone 7 deliverables remain `Planned`.
+Legacy starter stubs from initial commit `c5d8777` are removed on `feat/insureops-v2`, and all Milestones 1 through 7 are live and verified on `dev`: Python `3.12` packaging (`pyproject.toml`, `uv.lock`, `.python-version`), GitHub CI templates (`.github/workflows/deploy_bundle.yml`), `253` passing offline unit tests across PySpark `4.3` ANSI, SQL contracts, security hardening, agent guardrails, the FastAPI HITL Databricks App, M6 governance/BI/Genie contracts, and M7 observability/FinOps contracts, workspace capability probing and SQL tooling (`scripts/probe_workspace.py`, `scripts/deploy_sql.py`, `scripts/upload_samples.py`), shared PySpark-optional `DECIMAL(12, 2)` parsing and Databricks SQL polling (`src/common/financials.py`, `src/common/databricks_sql.py`), seeded synthetic fixtures (`data/generate_samples.py`), Unity Catalog namespace and Volume provisioning (`insureops_dev.underwriting.raw_landing`), the Serverless Lakeflow Spark Declarative Pipeline (`src/pipelines/transforms.py`, `src/pipelines/sdp_medallion.py`, `resources/medallion_pipeline.pipeline.yml`) producing `bronze_policy_events` (`18`), `bronze_sov_assets` (`18`), `silver_policy_submissions` (`9` active policies via Auto CDC SCD Type 1), `silver_policy_history` (`15` versioned rows via Auto CDC SCD Type 2), `silver_sov_assets` (`18`), and `sdp_event_log`, the Serverless data pipeline `insureops_data_pipeline` (`resources/insureops_orchestrator.job.yml`, `src/jobs/sql/01_extract_documents.sql`, `src/jobs/python/reconcile_claims.py`, `src/jobs/sql/03_build_gold_summary.sql`, `src/jobs/sql/02_prep_rag_chunks.sql`) producing `bronze_raw_files` (`12`), `bronze_extracted_claims` (`10`), `silver_classified_emails` (`8`), `silver_claims` (`10`), `silver_claim_reviews` (`0` open demo rows after live write/409 verification), `v_effective_claims` (`10`), `gold_underwriting_summary` (`10`), and `silver_guideline_chunks` (`4` chunks with `1024`-d `databricks-gte-large-en` vectors, retrieve+embed `content_hash`, vector-repair `MERGE`, and `delta.enableChangeDataFeed = true`), Unity Catalog agent tools and HITL grants (`src/setup/sql/01_uc_agent_tools.sql`), the parallel Open (`databricks-meta-llama-3-3-70b-instruct`) vs. Closed (`databricks-claude-haiku-5-5`) structured benchmark (`100.00%` on `15` cases), idempotent **AI Search** lifecycle CLI (`scripts/rag_lifecycle.py`), stateless LangGraph `ResponsesAgent` (`src/agents/underwriting_agent.py`) and MLflow `3.18.0` `mlflow.genai.evaluate()` gate (`src/agents/evaluate_agent.py`: `0.9733` `$0/hr` Delta cosine / `0.9867` AI Search), the FastAPI + Endorsement Folio HITL Databricks App (`insureops-uw-ampabha`, compute `STOPPED`, `0` active **AI Search** endpoints), Unity Catalog schema-scoped ABAC governance (`src/setup/sql/02_uc_abac_governance.sql`), YAML `1.1` Metric View (`src/setup/sql/03_metric_views.sql`: `mv_underwriting_kpis`), DABs-deployed AI/BI Lakeview dashboard (`src/bi/underwriting_dashboard.lvdash.json`, `resources/underwriting_dashboard.dashboard.yml`, live ID `01f1e6a677db1ab9b4e3e3540c06fef8`), parameterized Genie Space v2 (`10/10` = `100.00%` on live space `01f1e6a86e601d46823961f8a79dc200`), `$0`-ingest workspace observability views (`src/setup/sql/04_observability.sql`: `v_pipeline_health`, `v_governance_tag_coverage`, `v_hitl_sla_aging`), isolated Account-Admin FinOps reference SQL (`docs/reference_sql/enterprise_finops_reference.sql`), and analyst enablement documentation (`docs/ENABLEMENT_AND_BI_GUIDE.md`).
 
-## 1. Architecture overview (M1 to M6 live, M7 planned)
+## 1. Architecture overview (M1 to M7 Complete)
 
-The v2 architecture builds four core Databricks capabilities:
+The v2 architecture builds five core Databricks capabilities:
 
 1. **Lakeflow Medallion ingestion (`Complete [M2]`):** Ingest commercial policy submissions, out-of-order endorsements/cancellations (`dp.create_auto_cdc_flow` in dual `SCD Type 1` active + `SCD Type 2` history targets), and Statement of Values (SOV) schedules from Unity Catalog Volumes via Auto Loader and `pyspark.pipelines` with `@dp.expect_all_or_drop` / `@dp.expect_all` data-quality rules and published `sdp_event_log` telemetry.
 2. **AI SQL extraction and decimal reconciliation (`Complete [M3]`):** Run `run_medallion_pipeline` and `extract_documents` in parallel (`performance_target`: `PERFORMANCE_OPTIMIZED` in `dev`, `STANDARD` in `prod`), scan `/loss_runs` and `/broker_emails` subfolders directly via `READ_FILES`, parse Loss Run PDFs (`ai_parse_document` v2.0, `ai_extract` v2.1 with `instructions`, confidence scores, and citations) into Variant-shredded `bronze_raw_files`, incrementally sync `bronze_extracted_claims` via atomic `_delete_flag` `MERGE` (`source_modified_at` as `extracted_at`), classify broker emails (`ai_classify` v2.1 with label descriptions, `instructions`, and `confidence_score` evolved via `MERGE WITH SCHEMA EVOLUTION`), reconcile `paid + reserve == incurred` in `DECIMAL(12, 2)` via zero-pip base `environment_version: "5"` (`reconcile_claims.py`) with single-pass `VALID`-only windows and no-op-guarded `MERGE` into `silver_claims`, and materialize `v_effective_claims` (timestamp-guarded reviews) and `gold_underwriting_summary`.
 3. **LLM evaluation, retrieval, and interactive OBO HITL App (`Complete [M4 to M5]`):** Pre-compute incremental `1024`-d guideline embeddings (`02_prep_rag_chunks.sql`), expose PII-stripped Unity Catalog SQL UDTFs (`01_uc_agent_tools.sql`), benchmark Databricks-hosted `Llama 3.3 70B` vs `Claude Haiku 5.5` on `/serving-endpoints`, enforce pre-egress PII redaction and `$1,000,000.00` bind refusal in a traced LangGraph `ResponsesAgent` (`underwriting_agent.py`), gate quality in `evaluate_agent.py` via `insureops_agent_eval` (`ALL_DONE` **AI Search** teardown), and host the FastAPI + accessible Vanilla HTML/CSS/JS HITL Databricks App (`src/app/app.py`, `src/app/static/*`) forwarding caller `x-forwarded-access-token` OBO credentials (`sql`, `model-serving`), pure ASGI security headers + Trusted Types CSP, worker-thread SSE streaming, and atomic conditional `MERGE` (`422` math/non-negative checks and `409 Conflict` deduplication) into `silver_claim_reviews`.
 4. **Governance and semantic BI (`Complete [M6]`):** Protect PII (`insured_ssn`, `broker_email`) and EU/US row scopes via Unity Catalog schema-scoped ABAC policies (`02_uc_abac_governance.sql`), define governed KPIs in a YAML `1.1` Metric View (`mv_underwriting_kpis` in `03_metric_views.sql`), deploy a portable AI/BI Lakeview dashboard via DABs (`underwriting_dashboard.lvdash.json`), and validate natural-language SQL with a Genie Space v2 benchmark suite (`deploy_genie.py`).
-5. **Observability and enablement (`Planned [M7]`):** Expose pipeline health (`sdp_event_log`), governance tag coverage (`information_schema.column_tags`), and HITL SLA aging views (`04_observability.sql`), plus analyst enablement documentation.
+5. **Observability and enablement (`Complete [M7]`):** Expose `$0`-ingest pipeline expectation health (`v_pipeline_health` over `sdp_event_log`), Unity Catalog tag coverage (`v_governance_tag_coverage` over `information_schema.column_tags` excluding `__materialization_%` and `sdp_event_log`), and least-privilege ABAC-filtered HITL SLA aging (`v_hitl_sla_aging` over `v_effective_claims`) in `04_observability.sql`, isolate Account-Admin FinOps reference queries (`docs/reference_sql/enterprise_finops_reference.sql`), and provide analyst onboarding and cost-hygiene playbooks (`docs/ENABLEMENT_AND_BI_GUIDE.md`).
 
 ## 2. Target tech stack (November 2026 baseline)
 
@@ -25,7 +25,7 @@ The v2 architecture builds four core Databricks capabilities:
 
 ## 3. Current vs. planned repository layout
 
-Repository files currently on disk at Milestone 6:
+Repository files currently on disk (Milestones 1 to 7):
 
 ```text
 insureops-lakehouse/
@@ -57,7 +57,10 @@ insureops-lakehouse/
 │   └── samples/README.md                 # Sample fixture volume upload guide
 ├── docs/
 │   ├── ARCHITECTURE_ADR.md
-│   └── DATA_DICTIONARY.md
+│   ├── DATA_DICTIONARY.md
+│   ├── ENABLEMENT_AND_BI_GUIDE.md        # Persona quickstart, MEASURE() SQL, HITL workflow, and cost-hygiene runbook
+│   └── reference_sql/
+│       └── enterprise_finops_reference.sql # Isolated Account-Admin system.billing & job_run_timeline reference SQL
 ├── scripts/
 │   ├── deploy_genie.py                   # Genie Space v2 template validator, deployer, and multiset benchmark CLI
 │   ├── deploy_sql.py                     # Safe ${var} template renderer, $$ splitter, and SQL polling runner
@@ -103,7 +106,8 @@ insureops-lakehouse/
 │       └── sql/
 │           ├── 01_uc_agent_tools.sql     # Parameterized UC UDTFs + M5 v_effective_claims/silver_claim_reviews OBO grants
 │           ├── 02_uc_abac_governance.sql # Governed tags, deterministic UDFs (mask_pii, filter_eu_region), and schema ABAC policies
-│           └── 03_metric_views.sql       # YAML 1.1 Metric View mv_underwriting_kpis + account users SELECT grant
+│           ├── 03_metric_views.sql       # YAML 1.1 Metric View mv_underwriting_kpis + account users SELECT grant
+│           └── 04_observability.sql      # $0-ingest v_pipeline_health, v_governance_tag_coverage, and v_hitl_sla_aging views
 └── tests/
     ├── conftest.py                       # Strict offline local[1] PySpark 4.x fixture
     ├── test_agent.py                     # Offline M4 eval set, benchmark adapter, AI Search lifecycle, agent, and SQL tests (57 cases)
@@ -113,10 +117,9 @@ insureops-lakehouse/
     ├── test_hitl_app.py                  # Offline M5 FastAPI OBO, SSE, 422/409 MERGE, CSP/Fetch Metadata, and static tests (18 cases)
     ├── test_m1_scripts.py                # Operator script, sample determinism, and Volume upload tests (24 cases)
     ├── test_m6_governance_and_bi.py      # Offline M6 ABAC, Metric View YAML, Lakeview portability, and Genie v2 tests (28 cases)
+    ├── test_m7_observability.py          # Offline M7 observability SQL, FinOps isolation, and PySpark boundary tests (4 cases)
     └── test_sdp_transforms.py            # Offline SDP cleaner, expectation, and AST contract tests (5 cases)
 ```
-
-Remaining Milestone 7 deliverables will be added in `src/setup/sql/04_observability.sql`, `docs/ENABLEMENT_AND_BI_GUIDE.md`, and `docs/reference_sql/enterprise_finops_reference.sql`.
 
 ## 4. Environment setup and CLI reference
 
@@ -170,9 +173,10 @@ databricks bundle run insureops_hitl_app -t dev --profile dev
 databricks apps stop insureops-uw-ampabha --profile dev
 databricks apps get insureops-uw-ampabha --profile dev --output json
 
-# Deploy UC ABAC governance, YAML 1.1 Metric View, and evaluate Genie Space v2 (>= 85% canonical multiset gate)
+# Deploy UC ABAC governance, YAML 1.1 Metric View, M7 observability views, and evaluate Genie Space v2 (>= 85% gate)
 uv run --no-sync python -m scripts.deploy_sql --file src/setup/sql/02_uc_abac_governance.sql --catalog insureops_dev --schema underwriting --admin-principal ampabha@iu.edu --profile dev
 uv run --no-sync python -m scripts.deploy_sql --file src/setup/sql/03_metric_views.sql --catalog insureops_dev --schema underwriting --profile dev
+uv run --no-sync python -m scripts.deploy_sql --file src/setup/sql/04_observability.sql --catalog insureops_dev --schema underwriting --profile dev
 uv run --no-sync python -m scripts.deploy_genie --space-id 01f1e6a86e601d46823961f8a79dc200 --catalog insureops_dev --schema underwriting --profile dev --min-accuracy 0.85
 ```
 
