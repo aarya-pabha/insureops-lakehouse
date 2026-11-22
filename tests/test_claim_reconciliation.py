@@ -686,11 +686,11 @@ def test_gold_sql_effective_claims_and_summary_logic(spark_session: SparkSession
         r"CREATE OR REPLACE VIEW v_effective_claims AS\s*(.+?);", sql_text, re.DOTALL
     )
     gold_match = re.search(
-        r"CREATE OR REPLACE TABLE gold_underwriting_summary\s+USING DELTA\s+"
-        r"CLUSTER BY \(region, policy_year\) AS\s*(.+?);",
+        r"INSERT OVERWRITE gold_underwriting_summary\s+(.+?);",
         sql_text,
         re.DOTALL,
     )
+    assert "CREATE TABLE IF NOT EXISTS gold_underwriting_summary" in sql_text
     assert view_match is not None and gold_match is not None
 
     ts1, ts2 = _ts(20), _ts(21)

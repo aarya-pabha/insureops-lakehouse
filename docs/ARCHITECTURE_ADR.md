@@ -1,6 +1,6 @@
 # Architecture decision records (ADR): InsureOps Lakehouse
 
-Status baseline: Branch `feat/insureops-v2` (Milestones 1 to 5 verified on `dev`; `M6 to M7` deliverables remain `Planned`). Decisions below record verified M1 to M5 platform constraints alongside target architecture (`ADR 001` to `ADR 005`).
+Status baseline: Branch `feat/insureops-v2` (Milestones 1 to 6 verified on `dev`; `M7` deliverables remain `Planned`). Decisions below record verified M1 to M6 platform constraints alongside target architecture (`ADR 001` to `ADR 005`).
 
 ## ADR 001: Open-weight vs. closed-weight model evaluation on Foundation Model APIs
 
@@ -73,21 +73,23 @@ Interactive analyst reviews and batch reconciliation jobs can collide under Delt
 - Eliminates concurrent-write corruption between nightly jobs and interactive reviews and keeps idle cloud billing near `$0/hr`.
 - Leaves `docs/reference_sql/enterprise_finops_reference.sql` unexecuted outside `src/setup/sql/` so account-level billing patterns stay documented without breaking `dev` deployments.
 
-## ADR 005: Default Storage catalogs, Spark 4.3 ANSI DECIMAL(12, 2), and verified ABAC path
+## ADR 005: Default Storage catalogs, Spark 4.3 ANSI DECIMAL(12, 2), and M6 ABAC / Semantic BI
 
-- **Status:** Accepted (Verified live in M1)
+- **Status:** Accepted (Verified live in M1 and M6)
 
 ### Context
 
-Probing the Azure Databricks student `dev` workspace surfaced three platform behaviors: (1) the metastore enforces Unity Catalog **Default Storage** (`Client.catalogs.create` without `storage_root` fails unless created with Default Storage in Catalog Explorer UI or SQL); (2) Spark `4.3` defaults `spark.sql.ansi.enabled = true`, causing standard `.cast(...)` on malformed strings or overflows to fail pipelines and `F.round` on strings to convert via binary `DOUBLE`; and (3) Account Admin is unavailable, requiring verification of whether Workspace Admin can create governed tags and `CREATE POLICY`.
+Probing the Azure Databricks student `dev` workspace surfaced three platform behaviors: (1) the metastore enforces Unity Catalog **Default Storage** (`Client.catalogs.create` without `storage_root` fails unless created with Default Storage in Catalog Explorer UI or SQL); (2) Spark `4.3` defaults `spark.sql.ansi.enabled = true`, causing standard `.cast(...)` on malformed strings or overflows to fail pipelines and `F.round` on strings to convert via binary `DOUBLE`; and (3) Account Admin is unavailable, requiring Workspace Admin verification for governed tags and `CREATE POLICY`. In Milestone 6, semantic BI also exposed multi-currency mixing (`USD` and `EUR` in `EU-DE`) and strict export portability rules across Lakeview and Genie v2 APIs.
 
 ### Decision
 
 1. **Workspace bootstrap (`scripts/probe_workspace.py`, Catalog Explorer UI):** Provision `insureops_dev` on Default Storage via Catalog Explorer UI (or SQL `CREATE CATALOG IF NOT EXISTS`), verify `AI Prep Search` Preview and Foundation Model endpoint readiness before deploying jobs, and keep DABs parameterized via `${var.catalog}.${var.schema}`.
 2. **ANSI-safe monetary precision (`src/common/financials.py`):** Standardize monetary parsing on `DecimalType(12, 2)` and `ROUND_HALF_UP`, normalizing currency strings via compact linear regex passes and casting once directly via `Column.try_cast(DecimalType(12, 2))` so Spark avoids binary `DOUBLE` drift and two-step double-rounding near boundary decimals.
-3. **Confirmed Milestone 6 security mode:** Live SQL validation of `CREATE GOVERNED TAG` and `CREATE POLICY ... TO account users EXCEPT ampabha@iu.edu` succeeded on `insureops_dev`, locking Milestone 6 to the full `ABAC_POLICY` architecture inside `02_uc_abac_governance.sql`.
+3. **Verified Milestone 6 ABAC governance (`src/setup/sql/02_uc_abac_governance.sql`):** Because Workspace Admin lacks tag-assignment permission on built-in `class.*` tags (`PERMISSION_DENIED`), bind user-owned governed tags (`pii_scope`, `region_scope`) across Silver and Gold columns and enforce schema-scoped policies (`mask_pii_columns`, `enforce_eu_region_rows`) using `TO \`account users\` EXCEPT \`${admin_principal}\`` (no parentheses around excluded principal) and deterministic `NULL`-safe UDFs (`mask_pii`, `filter_eu_region`).
+4. **Native-currency Semantic BI & Genie v2 (`03_metric_views.sql`, `src/bi/*`, `scripts/deploy_genie.py`):** Define `mv_underwriting_kpis` (YAML `1.1`) with `currency` as an explicit dimension, native-currency `number` formatting (avoiding hardcoded `$` on `EUR` rows), `MEASURE()` `portfolio_loss_ratio` composability, and `cumulative_incurred` windowing; deploy `underwriting_dashboard.lvdash.json` via DABs with bare table names and stripped dataset `catalog`/`schema` keys (`ds_kpis` custom `try_divide(SUM(incurred_loss), SUM(written_premium))`); and attach only `mv_underwriting_kpis` + `v_effective_claims` (excluding `gold_underwriting_summary`) in a sorted, 32-hex-ID `genie_space_template.json` graded via `scripts/deploy_genie.py` canonical multiset comparison (`>= 85%` gate).
 
 ### Consequences
 
 - Unstructured landing storage (`/Volumes/insureops_dev/underwriting/raw_landing`) operates smoothly on Serverless compute without configuring external ADLS permissions per catalog, while requiring Serverless compute for Default Storage assets.
-- Future Silver/Gold monetary tables stay free of floating-point drift and ANSI cast crashes, and Milestone 6 governance can enforce policy-driven masking and EU row filtering without static per-table fallbacks.
+- Future Silver/Gold monetary tables stay free of floating-point drift and ANSI cast crashes, and M6 governance proved live on `dev`: non-exempt test masked `insured_ssn`/`broker_email` to `'***REDACTED***'` and restricted rows to `EU-*` (`6` EU policies, `7` EU Gold rows, `5` EU `v_effective_claims` rows, `0` `POL-1004` rows) while admin exemption restored full visibility (`9` active, `10` Gold, `10` `v_effective_claims`).
+- Lakeview dashboard `01f1e6a677db1ab9b4e3e3540c06fef8` deployed cleanly via DABs (`insureops_dev.underwriting` injected per target), and Genie Space `01f1e6a86e601d46823961f8a79dc200` scored `10/10` (`100.00%`) against `data/golden/genie_eval_questions.json`.

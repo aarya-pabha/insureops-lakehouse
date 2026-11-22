@@ -2,7 +2,7 @@
 
 Catalog hierarchy, table contracts, governance functions, metric definitions, and Genie metadata for `${catalog}.${schema}` (`insureops_dev.underwriting` under `dev`; `insureops.underwriting` under `prod`).
 
-Status note: At Milestone 5, the Unity Catalog namespace (`insureops_dev.underwriting`), Managed Volume (`/Volumes/insureops_dev/underwriting/raw_landing`), Lakeflow Spark Declarative Pipeline tables (`bronze_policy_events`, `bronze_sov_assets`, `silver_policy_submissions`, `silver_policy_history`, `silver_sov_assets`, `sdp_event_log`), Milestone 3 AI SQL / reconciliation / Gold objects (`bronze_raw_files`, `bronze_extracted_claims`, `silver_classified_emails`, `silver_claims`, `silver_claim_reviews`, `v_effective_claims`, `gold_underwriting_summary`), Milestone 4 RAG & Unity Catalog agent functions (`silver_guideline_chunks`, `get_policy_claims`, `get_quarantine_queue`), and Milestone 5 FastAPI OBO HITL review grants (`SELECT` on `v_effective_claims`, `SELECT, MODIFY` on `silver_claim_reviews`) are live and verified on `dev`. Remaining M6 and M7 tables, views, functions, and metric views below remain **Planned [M6 to M7]** until built incrementally.
+Status note: At Milestone 6, the Unity Catalog namespace (`insureops_dev.underwriting`), Managed Volume (`/Volumes/insureops_dev/underwriting/raw_landing`), Lakeflow Spark Declarative Pipeline tables (`bronze_policy_events`, `bronze_sov_assets`, `silver_policy_submissions`, `silver_policy_history`, `silver_sov_assets`, `sdp_event_log`), Milestone 3 AI SQL / reconciliation / Gold objects (`bronze_raw_files`, `bronze_extracted_claims`, `silver_classified_emails`, `silver_claims`, `silver_claim_reviews`, `v_effective_claims`, `gold_underwriting_summary`), Milestone 4 RAG & Unity Catalog agent functions (`silver_guideline_chunks`, `get_policy_claims`, `get_quarantine_queue`), Milestone 5 FastAPI OBO HITL review grants (`SELECT` on `v_effective_claims`, `SELECT, MODIFY` on `silver_claim_reviews`), and Milestone 6 governance & semantic BI assets (`02_uc_abac_governance.sql`, `mv_underwriting_kpis`, DABs Lakeview dashboard `01f1e6a677db1ab9b4e3e3540c06fef8`, and Genie Space `01f1e6a86e601d46823961f8a79dc200`) are live and verified on `dev`. Remaining M7 observability views and enablement docs remain **Planned [M7]**.
 
 ## 1. Unity Catalog namespace hierarchy
 
@@ -41,28 +41,30 @@ Status note: At Milestone 5, the Unity Catalog namespace (`insureops_dev.underwr
 - `gold_underwriting_summary` *(Live [M3])*: Liquid-clustered policy and loss summary (`USING DELTA CLUSTER BY (region, policy_year)`, `11` columns), pre-aggregating `v_effective_claims` (`VALID`, `APPROVED`, `OVERRIDDEN`), `silver_sov_assets`, and `silver_policy_history` before `FULL OUTER JOIN` against `silver_policy_submissions` to prevent fan-out and preserve cancelled-policy claims without reading Bronze. Stores `written_premium`, `tiv_amount`, `sov_total_insured`, and `total_incurred` in `DECIMAL(12, 2)`, and omits `insured_ssn` and `broker_email` by design for M6 governance alignment. Verified on `dev`: `10` rows (`9` `ACTIVE` + `POL-1011` `CANCELLED` with `region = 'EU-DE'`, `policy_year = 2024`, `total_incurred = 10000.00`; `POL-1004` `claim_count = 2`, `total_incurred = 28500.00`; `POL-1008` `claim_count = 1`, `total_incurred = 0.00`; non-fanned `sov_total_insured`).
 - Observability (`M2` log live, `M7` SQL views Planned in `04_observability.sql`): `sdp_event_log` *(Live [M2])*, published pipeline telemetry Delta table capturing expectation pass/fail/drop metrics (`193` events logged on `dev`); planned M7 views `v_pipeline_health` (over `sdp_event_log`), `v_governance_tag_coverage` (`${catalog}.information_schema.column_tags`), and `v_hitl_sla_aging` (measuring pending quarantine review age).
 
-### Governance policies (Planned [M6])
+### Governance policies (Live [M6])
 
-- Column mask `mask_pii(val STRING)`: Masks `insured_ssn` and `broker_email` for non-exempt callers while preserving `NULL` safety.
-- Row filter `filter_eu_region(region_val STRING)`: Restricts analyst queries to `region_val LIKE 'EU-%'` unless exempt.
-- Applied uniformly across analyst-readable Silver and Gold tables (`silver_policy_submissions`, `silver_policy_history`, `gold_underwriting_summary`, `v_effective_claims`).
+- Governed tags (user-owned in `insureops_dev` due to Workspace Admin `PERMISSION_DENIED` on built-in `class.*` tags): `pii_scope` (applied to `silver_policy_submissions.insured_ssn` and `silver_policy_submissions.broker_email`) and `region_scope` (applied to `region` on `silver_policy_submissions`, `silver_policy_history`, `silver_claims`, and `gold_underwriting_summary`).
+- Column mask `mask_pii(val STRING)`: Masks non-null `insured_ssn` and `broker_email` values to `'***REDACTED***'` while preserving `NULL` safety (`WHEN val IS NULL THEN NULL`).
+- Row filter `filter_eu_region(region_val STRING)`: Fail-closed EU predicate (`region_val IS NOT NULL AND region_val LIKE 'EU-%'`), excluding `US-*` and `UNKNOWN` rows for non-exempt callers.
+- Schema-scoped ABAC policies (`src/setup/sql/02_uc_abac_governance.sql`): `mask_pii_columns` and `enforce_eu_region_rows` bound `TO \`account users\` EXCEPT \`${admin_principal}\`` (propagating automatically across `v_effective_claims`, `mv_underwriting_kpis`, and `get_policy_claims`). `03_build_gold_summary.sql` uses `CREATE TABLE IF NOT EXISTS` + `INSERT OVERWRITE` so `region_scope` column tags survive M3 reruns automatically.
 
-## 3. Core business metric definitions (Planned `mv_underwriting_kpis`, M6, YAML 1.1)
+## 3. Core business metric definitions (`mv_underwriting_kpis`, Live [M6], YAML 1.1)
 
-Metrics in `${catalog}.${schema}.mv_underwriting_kpis` use distinct measure names to avoid shadowing source columns, and compute loss ratio cleanly via `MEASURE()` composition:
+Metrics in `${catalog}.${schema}.mv_underwriting_kpis` (`src/setup/sql/03_metric_views.sql`, granted `SELECT` to `` `account users` ``) expose `5` grouping dimensions (`region`, `policy_year`, `coverage_line`, `policy_status`, `currency`) and `6` distinct measures formatted as native policy currency numbers (no hardcoded `USD` symbol so `EUR` and `USD` rows never mix silently):
 
 - `incurred_loss_sum`: `SUM(total_incurred)`
 - `written_premium_sum`: `SUM(written_premium)`
 - `total_tiv_sum`: `SUM(tiv_amount)`
 - `policy_count`: `COUNT(DISTINCT policy_id)`
 - `portfolio_loss_ratio`: `MEASURE(incurred_loss_sum) / NULLIF(MEASURE(written_premium_sum), 0)`
-- `cumulative_incurred`: `SUM(total_incurred)` with cumulative semiadditive window (`order: policy_year`, `range: cumulative`, `semiadditive: last`)
+- `cumulative_incurred`: `SUM(total_incurred)` with cumulative window (`order: policy_year`, `range: cumulative`)
 
-## 4. AI/BI Genie metadata (Planned [M6])
+## 4. AI/BI Genie metadata (Live [M6])
 
+- Attached Genie Agent sources (`src/bi/genie_space_template.json`, live space `01f1e6a86e601d46823961f8a79dc200`): `${catalog}.${schema}.mv_underwriting_kpis` and `${catalog}.${schema}.v_effective_claims` (deliberately omitting `gold_underwriting_summary` to prevent ambiguous routing), verified `10/10` (`100.00%`) against `data/golden/genie_eval_questions.json` via `scripts/deploy_genie.py`.
 - Coverage line values: `Commercial Property`, `Commercial General Liability`, `Cyber Liability`, `Workers Compensation`.
-- Standard geography codes: `EU-DE`, `EU-FR`, `EU-NL`, `US-NY`, `US-TX`.
+- Standard geography codes: `EU-DE`, `EU-FR`, `EU-NL`, `US-NY`, `US-TX` (`currency`: `USD`, `EUR`).
 - Domain synonym mappings:
-  - Incurred Loss / Total Claims: Sum of reconciled claim `paid_amount + reserve_amount` (`v_effective_claims` where valid or approved).
+  - Incurred Loss / Total Claims: Sum of reconciled claim `paid_amount + reserve_amount` (`v_effective_claims` where `VALID`, `APPROVED`, or `OVERRIDDEN`).
   - TIV / Exposure: `Total Insured Value` (`tiv_amount` and SOV `building_value + contents_value + bi_value`).
-  - Quarantined Claim: Claim flagged by `reconcile_claims.py` awaiting analyst review in `silver_claim_reviews`.
+  - Quarantined Claim: Claim flagged by `reconcile_claims.py` (`effective_status = 'QUARANTINED'`) awaiting analyst review in `silver_claim_reviews`.

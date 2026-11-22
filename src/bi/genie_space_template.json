@@ -1,0 +1,459 @@
+{
+  "title": "InsureOps Underwriting & Claims Genie",
+  "description": "Answers questions about the InsureOps underwriting portfolio and claims: written premium, incurred loss, total insured value (TIV), portfolio loss ratio and cumulative incurred loss by region, currency and policy year, plus individual claim lookups, quarantined claims, confidence scores and human-in-the-loop (HITL) review status.",
+  "serialized_space": {
+    "version": 2,
+    "config": {
+      "sample_questions": [
+        {
+          "id": "01f1e6a8a7d11cea872b7718e860a6a6",
+          "question": [
+            "What is the written premium, total incurred loss, and portfolio loss ratio by region and currency?"
+          ]
+        },
+        {
+          "id": "01f1e6a8a7e71b378b04645a35ac8968",
+          "question": [
+            "Show cumulative incurred loss by policy year."
+          ]
+        },
+        {
+          "id": "01f1e6a8a80518828822c8fc04a60d04",
+          "question": [
+            "List all currently quarantined claims with their quarantine reason and minimum confidence score."
+          ]
+        }
+      ]
+    },
+    "data_sources": {
+      "tables": [
+        {
+          "identifier": "${catalog}.${schema}.mv_underwriting_kpis",
+          "column_configs": [
+            {
+              "column_name": "coverage_line",
+              "enable_format_assistance": true,
+              "enable_entity_matching": true
+            },
+            {
+              "column_name": "cumulative_incurred"
+            },
+            {
+              "column_name": "currency",
+              "enable_format_assistance": true,
+              "enable_entity_matching": true
+            },
+            {
+              "column_name": "incurred_loss_sum"
+            },
+            {
+              "column_name": "policy_count"
+            },
+            {
+              "column_name": "policy_status",
+              "enable_format_assistance": true,
+              "enable_entity_matching": true
+            },
+            {
+              "column_name": "policy_year",
+              "enable_format_assistance": true
+            },
+            {
+              "column_name": "portfolio_loss_ratio"
+            },
+            {
+              "column_name": "region",
+              "enable_format_assistance": true,
+              "enable_entity_matching": true
+            },
+            {
+              "column_name": "total_tiv_sum"
+            },
+            {
+              "column_name": "written_premium_sum"
+            }
+          ]
+        },
+        {
+          "identifier": "${catalog}.${schema}.v_effective_claims",
+          "description": [
+            "One row per claim with its effective (post-review) status and amounts, extraction confidence, citations, and human-in-the-loop review outcome. Use for individual claim lookups, quarantined claims, and review status. Amounts are in the policy's native currency (no currency column here). Not for portfolio KPIs; use mv_underwriting_kpis instead."
+          ],
+          "column_configs": [
+            {
+              "column_name": "citation_ids",
+              "enable_format_assistance": true
+            },
+            {
+              "column_name": "citations_json",
+              "exclude": true
+            },
+            {
+              "column_name": "claim_date",
+              "description": [
+                "Date of loss / claim event"
+              ],
+              "enable_format_assistance": true
+            },
+            {
+              "column_name": "claim_id",
+              "description": [
+                "Claim identifier (e.g., CLM-9001)"
+              ],
+              "enable_format_assistance": true,
+              "enable_entity_matching": true
+            },
+            {
+              "column_name": "cumulative_policy_incurred",
+              "description": [
+                "Running incurred total for the policy up to this claim (non-quarantined only)"
+              ],
+              "enable_format_assistance": true
+            },
+            {
+              "column_name": "effective_incurred_amount",
+              "description": [
+                "Incurred amount after any review override, native policy currency; preferred over incurred_amount"
+              ],
+              "synonyms": [
+                "incurred",
+                "incurred loss"
+              ],
+              "enable_format_assistance": true
+            },
+            {
+              "column_name": "effective_paid_amount",
+              "description": [
+                "Paid amount after any review override, native policy currency; preferred over paid_amount"
+              ],
+              "synonyms": [
+                "paid"
+              ],
+              "enable_format_assistance": true
+            },
+            {
+              "column_name": "effective_reserve_amount",
+              "description": [
+                "Reserve amount after any review override, native policy currency; preferred over reserve_amount"
+              ],
+              "synonyms": [
+                "reserve"
+              ],
+              "enable_format_assistance": true
+            },
+            {
+              "column_name": "effective_status",
+              "description": [
+                "Current effective claim status after HITL review (e.g., VALID, QUARANTINED, APPROVED, OVERRIDDEN)"
+              ],
+              "synonyms": [
+                "claim status",
+                "status"
+              ],
+              "enable_format_assistance": true,
+              "enable_entity_matching": true
+            },
+            {
+              "column_name": "incurred_amount",
+              "description": [
+                "Raw extracted incurred amount before review; use effective_incurred_amount by default"
+              ],
+              "enable_format_assistance": true
+            },
+            {
+              "column_name": "loss_description",
+              "enable_format_assistance": true,
+              "enable_entity_matching": true
+            },
+            {
+              "column_name": "min_confidence",
+              "description": [
+                "Lowest extraction confidence score across the claim's fields, 0 to 1 scale"
+              ],
+              "synonyms": [
+                "confidence",
+                "confidence score",
+                "minimum confidence"
+              ],
+              "enable_format_assistance": true
+            },
+            {
+              "column_name": "paid_amount",
+              "description": [
+                "Raw extracted paid amount before review; use effective_paid_amount by default"
+              ],
+              "enable_format_assistance": true
+            },
+            {
+              "column_name": "policy_claim_count",
+              "description": [
+                "Number of non-quarantined claims on the policy"
+              ],
+              "enable_format_assistance": true
+            },
+            {
+              "column_name": "policy_claim_seq",
+              "description": [
+                "Order of this claim within its policy (non-quarantined claims only)"
+              ],
+              "enable_format_assistance": true
+            },
+            {
+              "column_name": "policy_id",
+              "description": [
+                "Policy identifier (e.g., POL-1001); may reference an unknown policy for quarantined claims"
+              ],
+              "enable_format_assistance": true,
+              "enable_entity_matching": true
+            },
+            {
+              "column_name": "quarantine_reason",
+              "description": [
+                "Why the claim was quarantined (e.g., LOW_EXTRACTION_CONFIDENCE, MATH_RECONCILIATION_MISMATCH, NEGATIVE_AMOUNT, UNKNOWN_POLICY_ID); null for non-quarantined claims"
+              ],
+              "enable_format_assistance": true,
+              "enable_entity_matching": true
+            },
+            {
+              "column_name": "reconciled_at",
+              "enable_format_assistance": true
+            },
+            {
+              "column_name": "region",
+              "description": [
+                "Underwriting geography (e.g., EU-DE, US-NY); UNKNOWN for claims on unknown policies"
+              ],
+              "enable_format_assistance": true,
+              "enable_entity_matching": true
+            },
+            {
+              "column_name": "reserve_amount",
+              "description": [
+                "Raw extracted reserve amount before review; use effective_reserve_amount by default"
+              ],
+              "enable_format_assistance": true
+            },
+            {
+              "column_name": "review_decision",
+              "description": [
+                "HITL reviewer decision; null means not yet reviewed"
+              ],
+              "synonyms": [
+                "HITL status",
+                "review status"
+              ],
+              "enable_format_assistance": true,
+              "enable_entity_matching": true
+            },
+            {
+              "column_name": "review_id",
+              "enable_format_assistance": true
+            },
+            {
+              "column_name": "review_rationale",
+              "description": [
+                "Reviewer's explanation for the decision"
+              ],
+              "enable_format_assistance": true,
+              "enable_entity_matching": true
+            },
+            {
+              "column_name": "reviewed_at",
+              "description": [
+                "Timestamp of the HITL review"
+              ],
+              "enable_format_assistance": true
+            },
+            {
+              "column_name": "reviewer_principal",
+              "description": [
+                "User who performed the HITL review"
+              ],
+              "enable_format_assistance": true,
+              "enable_entity_matching": true
+            },
+            {
+              "column_name": "source_extracted_at",
+              "enable_format_assistance": true
+            },
+            {
+              "column_name": "source_path",
+              "exclude": true
+            },
+            {
+              "column_name": "validation_status",
+              "description": [
+                "Original automated validation outcome before any human review; use effective_status for current status"
+              ],
+              "enable_format_assistance": true,
+              "enable_entity_matching": true
+            }
+          ]
+        }
+      ]
+    },
+    "instructions": {
+      "text_instructions": [
+        {
+          "id": "01f1e6a8a7ea1ce5963ccb5fb6c1966c",
+          "content": [
+            "Portfolio KPIs\n",
+            "- Use mv_underwriting_kpis (a metric view) for all portfolio KPIs: policy_count, written_premium_sum, incurred_loss_sum, total_tiv_sum, portfolio_loss_ratio, and cumulative_incurred. Always wrap these measures in MEASURE() and use GROUP BY ALL. Never re-derive them by summing or dividing claim-level amounts.\n",
+            "- Never put a measure in WHERE. Filter dimensions (region, policy_year, coverage_line, policy_status, currency) in WHERE, and filter on measure values in HAVING.\n",
+            "- portfolio_loss_ratio is a decimal fraction (0.50 means 50%). Present it as a percentage.\n",
+            "- cumulative_incurred is a running total ordered by policy year; it restarts within each currency (and any other grouped dimension), so group it by currency and policy year.\n",
+            "- Incurred loss in the metric view already excludes quarantined claims upstream (only VALID, APPROVED and OVERRIDDEN claims count).\n",
+            "\n",
+            "Currency\n",
+            "- Monetary amounts are in native policy currency (USD or EUR) and are not converted. Always group or filter by currency unless the user explicitly asks for an all-currency aggregate; if so, warn that USD and EUR are mixed.\n",
+            "- The claims view has no currency column; when reporting claim amounts, state that they are in the policy's native currency.\n",
+            "\n",
+            "Claims\n",
+            "- Use v_effective_claims for individual claim lookups, quarantined claims, min_confidence, and human-in-the-loop (HITL) review status. Use the Quarantined claims filter for \"quarantined\" questions.\n",
+            "- min_confidence is the lowest extraction confidence score for the claim, on a 0 to 1 scale.\n",
+            "- Prefer the effective_* amount columns over the raw paid/reserve/incurred columns; they reflect any HITL review overrides.\n",
+            "- HITL review status comes from the review_* columns; a null review_decision means the claim has not been reviewed yet."
+          ]
+        }
+      ],
+      "example_question_sqls": [
+        {
+          "id": "01f1e6a8a7f41446a806a292a2310168",
+          "question": [
+            "What is the written premium, total incurred loss, and portfolio loss ratio by region and currency?"
+          ],
+          "sql": [
+            "SELECT region,\n",
+            "       currency,\n",
+            "       MEASURE(written_premium_sum) AS written_premium,\n",
+            "       MEASURE(incurred_loss_sum) AS incurred_loss,\n",
+            "       MEASURE(portfolio_loss_ratio) AS portfolio_loss_ratio\n",
+            "FROM ${catalog}.${schema}.mv_underwriting_kpis\n",
+            "GROUP BY ALL\n",
+            "ORDER BY region, currency"
+          ]
+        },
+        {
+          "id": "01f1e6a8a7f517219bb50360a42b1c8c",
+          "question": [
+            "Show cumulative incurred loss by policy year"
+          ],
+          "sql": [
+            "SELECT policy_year,\n",
+            "       currency,\n",
+            "       MEASURE(incurred_loss_sum) AS incurred_loss,\n",
+            "       MEASURE(cumulative_incurred) AS cumulative_incurred\n",
+            "FROM ${catalog}.${schema}.mv_underwriting_kpis\n",
+            "GROUP BY ALL\n",
+            "ORDER BY currency, policy_year"
+          ]
+        },
+        {
+          "id": "01f1e6a8a7f61bb69b820ba5e666b124",
+          "question": [
+            "List all currently quarantined claims with their quarantine reason and minimum confidence score"
+          ],
+          "sql": [
+            "SELECT claim_id,\n",
+            "       policy_id,\n",
+            "       region,\n",
+            "       claim_date,\n",
+            "       quarantine_reason,\n",
+            "       min_confidence,\n",
+            "       effective_incurred_amount,\n",
+            "       review_decision,\n",
+            "       reviewed_at\n",
+            "FROM ${catalog}.${schema}.v_effective_claims\n",
+            "WHERE effective_status = 'QUARANTINED'\n",
+            "ORDER BY min_confidence, claim_id"
+          ]
+        },
+        {
+          "id": "01f1e6a8a7f9124694133eb5bcd5a745",
+          "question": [
+            "Which coverage lines in EUR have a loss ratio above 30%?"
+          ],
+          "sql": [
+            "SELECT coverage_line,\n",
+            "       MEASURE(written_premium_sum) AS written_premium,\n",
+            "       MEASURE(incurred_loss_sum) AS incurred_loss,\n",
+            "       MEASURE(portfolio_loss_ratio) AS portfolio_loss_ratio\n",
+            "FROM ${catalog}.${schema}.mv_underwriting_kpis\n",
+            "WHERE currency = 'EUR'\n",
+            "GROUP BY ALL\n",
+            "HAVING MEASURE(portfolio_loss_ratio) > 0.30\n",
+            "ORDER BY portfolio_loss_ratio DESC"
+          ]
+        }
+      ],
+      "sql_snippets": {
+        "filters": [
+          {
+            "id": "01f1e6a8a7e61e338c28eb2107e06723",
+            "sql": [
+              "v_effective_claims.effective_status = 'QUARANTINED'"
+            ],
+            "display_name": "Quarantined claims (for questions about quarantined / held claims)"
+          }
+        ]
+      }
+    },
+    "benchmarks": {
+      "questions": [
+        {
+          "id": "01f1e6a8b5c9119eb78fbf949d2cd8a4",
+          "question": [
+            "What is the policy count and total insured value by coverage line and currency?"
+          ],
+          "answer": [
+            {
+              "format": "SQL",
+              "content": [
+                "SELECT coverage_line, currency, MEASURE(policy_count) AS policy_count, MEASURE(total_tiv_sum) AS total_tiv\n",
+                "FROM ${catalog}.${schema}.mv_underwriting_kpis\n",
+                "GROUP BY ALL\n",
+                "ORDER BY coverage_line, currency"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "01f1e6a8b5e01e309ca0fedb83bbb76e",
+          "question": [
+            "How many quarantined claims are there for each quarantine reason?"
+          ],
+          "answer": [
+            {
+              "format": "SQL",
+              "content": [
+                "SELECT quarantine_reason, COUNT(*) AS quarantined_claims\n",
+                "FROM ${catalog}.${schema}.v_effective_claims\n",
+                "WHERE effective_status = 'QUARANTINED'\n",
+                "GROUP BY quarantine_reason\n",
+                "ORDER BY quarantined_claims DESC, quarantine_reason"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "01f1e6a8b5f81509a6e8d431375e8490",
+          "question": [
+            "What is the portfolio loss ratio for USD policies by region?"
+          ],
+          "answer": [
+            {
+              "format": "SQL",
+              "content": [
+                "SELECT region, MEASURE(portfolio_loss_ratio) AS portfolio_loss_ratio\n",
+                "FROM ${catalog}.${schema}.mv_underwriting_kpis\n",
+                "WHERE currency = 'USD'\n",
+                "GROUP BY ALL\n",
+                "ORDER BY region"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

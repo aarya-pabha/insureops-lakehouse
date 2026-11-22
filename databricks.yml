@@ -31,7 +31,7 @@ include:
   - "resources/insureops_orchestrator.job.yml"       # M3: AI SQL extraction, reconciliation & Gold workflow
   - "resources/agent_eval.job.yml"                   # M4: AI Search lifecycle & MLflow 3 agent eval gate
   - "resources/underwriting_app.app.yml"             # M5: OBO FastAPI HITL Databricks App
-  # - "resources/underwriting_dashboard.dashboard.yml" # M6: AI/BI Lakeview executive dashboard
+  - "resources/underwriting_dashboard.dashboard.yml" # M6: AI/BI Lakeview executive dashboard
 
 variables:
   catalog:

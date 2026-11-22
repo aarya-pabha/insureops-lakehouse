@@ -84,9 +84,21 @@ LEFT JOIN latest_reviews AS r
   ON c.claim_id = r.claim_id
   AND r.reviewed_at >= c.source_extracted_at;
 
-CREATE OR REPLACE TABLE gold_underwriting_summary
-USING DELTA
-CLUSTER BY (region, policy_year) AS
+CREATE TABLE IF NOT EXISTS gold_underwriting_summary (
+  policy_id STRING,
+  region STRING,
+  policy_year INT,
+  coverage_line STRING,
+  currency STRING,
+  written_premium DECIMAL(12, 2),
+  tiv_amount DECIMAL(12, 2),
+  sov_total_insured DECIMAL(12, 2),
+  total_incurred DECIMAL(12, 2),
+  claim_count BIGINT,
+  policy_status STRING
+) USING DELTA CLUSTER BY (region, policy_year);
+
+INSERT OVERWRITE gold_underwriting_summary
 WITH policy_claims_agg AS (
   SELECT
     policy_id,

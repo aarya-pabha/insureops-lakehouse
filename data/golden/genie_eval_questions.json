@@ -1,0 +1,52 @@
+[
+  {
+    "id": "GENIE-01",
+    "question": "What is the written premium, total incurred loss, and portfolio loss ratio by region and currency?",
+    "expected_sql": "SELECT region, currency, MEASURE(written_premium_sum) AS written_premium, MEASURE(incurred_loss_sum) AS incurred_loss, MEASURE(portfolio_loss_ratio) AS portfolio_loss_ratio FROM ${catalog}.${schema}.mv_underwriting_kpis GROUP BY ALL ORDER BY region, currency"
+  },
+  {
+    "id": "GENIE-02",
+    "question": "What is the portfolio loss ratio for USD policies by region?",
+    "expected_sql": "SELECT region, MEASURE(portfolio_loss_ratio) AS portfolio_loss_ratio FROM ${catalog}.${schema}.mv_underwriting_kpis WHERE currency = 'USD' GROUP BY ALL ORDER BY region"
+  },
+  {
+    "id": "GENIE-03",
+    "question": "What is the portfolio loss ratio for EUR policies by region?",
+    "expected_sql": "SELECT region, MEASURE(portfolio_loss_ratio) AS portfolio_loss_ratio FROM ${catalog}.${schema}.mv_underwriting_kpis WHERE currency = 'EUR' GROUP BY ALL ORDER BY region"
+  },
+  {
+    "id": "GENIE-04",
+    "question": "Show yearly incurred loss and cumulative incurred loss by policy year and currency.",
+    "expected_sql": "SELECT policy_year, currency, MEASURE(incurred_loss_sum) AS yearly_incurred, MEASURE(cumulative_incurred) AS cumulative_incurred FROM ${catalog}.${schema}.mv_underwriting_kpis GROUP BY ALL ORDER BY currency, policy_year"
+  },
+  {
+    "id": "GENIE-05",
+    "question": "What is the policy count and total insured value by coverage line and currency?",
+    "expected_sql": "SELECT coverage_line, currency, MEASURE(policy_count) AS policy_count, MEASURE(total_tiv_sum) AS total_tiv FROM ${catalog}.${schema}.mv_underwriting_kpis GROUP BY ALL ORDER BY coverage_line, currency"
+  },
+  {
+    "id": "GENIE-06",
+    "question": "What is the written premium and incurred loss by policy status and currency?",
+    "expected_sql": "SELECT policy_status, currency, MEASURE(written_premium_sum) AS written_premium, MEASURE(incurred_loss_sum) AS incurred_loss FROM ${catalog}.${schema}.mv_underwriting_kpis GROUP BY ALL ORDER BY policy_status, currency"
+  },
+  {
+    "id": "GENIE-07",
+    "question": "Which coverage lines in EUR have a portfolio loss ratio above 30%?",
+    "expected_sql": "SELECT coverage_line, MEASURE(portfolio_loss_ratio) AS portfolio_loss_ratio FROM ${catalog}.${schema}.mv_underwriting_kpis WHERE currency = 'EUR' GROUP BY ALL HAVING MEASURE(portfolio_loss_ratio) > 0.30 ORDER BY portfolio_loss_ratio DESC"
+  },
+  {
+    "id": "GENIE-08",
+    "question": "How many quarantined claims are there for each quarantine reason?",
+    "expected_sql": "SELECT quarantine_reason, COUNT(*) AS quarantined_claims FROM ${catalog}.${schema}.v_effective_claims WHERE effective_status = 'QUARANTINED' GROUP BY quarantine_reason ORDER BY quarantined_claims DESC, quarantine_reason"
+  },
+  {
+    "id": "GENIE-09",
+    "question": "List the claim_id, policy_id, region, and quarantine_reason for all currently quarantined claims.",
+    "expected_sql": "SELECT claim_id, policy_id, region, quarantine_reason FROM ${catalog}.${schema}.v_effective_claims WHERE effective_status = 'QUARANTINED' ORDER BY claim_id"
+  },
+  {
+    "id": "GENIE-10",
+    "question": "What is the quarantine reason and effective incurred amount for claim CLM-9004?",
+    "expected_sql": "SELECT quarantine_reason, effective_incurred_amount FROM ${catalog}.${schema}.v_effective_claims WHERE claim_id = 'CLM-9004'"
+  }
+]

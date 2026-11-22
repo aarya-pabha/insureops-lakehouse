@@ -1,0 +1,715 @@
+{
+  "datasets": [
+    {
+      "name": "2c2c7970",
+      "displayName": "ds_kpis",
+      "queryLines": [
+        "SELECT\n",
+        "    region,\n",
+        "    policy_year,\n",
+        "    coverage_line,\n",
+        "    policy_status,\n",
+        "    currency,\n",
+        "    MEASURE(policy_count) AS policy_count,\n",
+        "    MEASURE(written_premium_sum) AS written_premium,\n",
+        "    MEASURE(incurred_loss_sum) AS incurred_loss,\n",
+        "    MEASURE(total_tiv_sum) AS total_tiv\n",
+        "FROM mv_underwriting_kpis\n",
+        "GROUP BY ALL\n",
+        "ORDER BY policy_year,region,currency"
+      ],
+      "columns": [
+        {
+          "displayName": "portfolio_loss_ratio",
+          "description": "Weighted incurred-to-premium ratio at query grain; filter by currency for single-currency accuracy.",
+          "expression": "try_divide(SUM(incurred_loss), SUM(written_premium))"
+        }
+      ]
+    },
+    {
+      "name": "f1b6c8eb",
+      "displayName": "ds_quarantine",
+      "queryLines": [
+        "SELECT\n",
+        "    claim_id,\n",
+        "    policy_id,\n",
+        "    region,\n",
+        "    claim_date,\n",
+        "    effective_paid_amount,\n",
+        "    effective_reserve_amount,\n",
+        "    effective_incurred_amount,                                            \n",
+        "    effective_status,\n",
+        "    quarantine_reason,\n",
+        "    min_confidence,\n",
+        "    review_decision,\n",
+        "    reviewer_principal,\n",
+        "    reviewed_at\n",
+        "FROM v_effective_claims\n",
+        "WHERE effective_status = 'QUARANTINED' OR review_decision IS NOT NULL\n",
+        "ORDER BY effective_status, claim_id"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "f0b3cbfd",
+      "displayName": "Executive Overview",
+      "layout": [
+        {
+          "widget": {
+            "name": "policies",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "2c2c7970",
+                  "fields": [
+                    {
+                      "name": "sum(policy_count)",
+                      "expression": "SUM(`policy_count`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Policies",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(policy_count)"
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "written-premium",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "2c2c7970",
+                  "fields": [
+                    {
+                      "name": "sum(written_premium)",
+                      "expression": "SUM(`written_premium`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Written Premium",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(written_premium)",
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 2
+                    },
+                    "significantFigures": {
+                      "type": "all"
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 0,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "incurred-loss",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "2c2c7970",
+                  "fields": [
+                    {
+                      "name": "sum(incurred_loss)",
+                      "expression": "SUM(`incurred_loss`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Incurred Loss",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(incurred_loss)",
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 0,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "portfolio-loss-ratio",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "2c2c7970",
+                  "fields": [
+                    {
+                      "name": "measure(portfolio_loss_ratio)",
+                      "expression": "MEASURE(`portfolio_loss_ratio`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Portfolio Loss Ratio",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(portfolio_loss_ratio)",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 0,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "3e7a924b",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "2c2c7970",
+                  "fields": [
+                    {
+                      "name": "region",
+                      "expression": "`region`"
+                    },
+                    {
+                      "name": "sum(written_premium)",
+                      "expression": "SUM(`written_premium`)"
+                    },
+                    {
+                      "name": "sum(incurred_loss)",
+                      "expression": "SUM(`incurred_loss`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "region",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "natural-order"
+                    }
+                  }
+                },
+                "y": {
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "fields": [
+                    {
+                      "fieldName": "sum(written_premium)"
+                    },
+                    {
+                      "fieldName": "sum(incurred_loss)"
+                    }
+                  ]
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "dc93d8e2",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "2c2c7970",
+                  "fields": [
+                    {
+                      "name": "currency",
+                      "expression": "`currency`"
+                    },
+                    {
+                      "name": "policy_year",
+                      "expression": "`policy_year`"
+                    },
+                    {
+                      "name": "sum(incurred_loss)",
+                      "expression": "SUM(`incurred_loss`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "policy_year",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "sum(incurred_loss)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "currency",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 3,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "073c5b2f",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "f1b6c8eb",
+                  "fields": [
+                    {
+                      "name": "claim_id",
+                      "expression": "`claim_id`"
+                    },
+                    {
+                      "name": "policy_id",
+                      "expression": "`policy_id`"
+                    },
+                    {
+                      "name": "region",
+                      "expression": "`region`"
+                    },
+                    {
+                      "name": "effective_incurred_amount",
+                      "expression": "`effective_incurred_amount`"
+                    },
+                    {
+                      "name": "effective_status",
+                      "expression": "`effective_status`"
+                    },
+                    {
+                      "name": "quarantine_reason",
+                      "expression": "`quarantine_reason`"
+                    },
+                    {
+                      "name": "min_confidence",
+                      "expression": "`min_confidence`"
+                    },
+                    {
+                      "name": "review_decision",
+                      "expression": "`review_decision`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "claim_id"
+                  },
+                  {
+                    "fieldName": "policy_id"
+                  },
+                  {
+                    "fieldName": "region"
+                  },
+                  {
+                    "fieldName": "effective_incurred_amount"
+                  },
+                  {
+                    "fieldName": "effective_status"
+                  },
+                  {
+                    "fieldName": "quarantine_reason"
+                  },
+                  {
+                    "fieldName": "min_confidence"
+                  },
+                  {
+                    "fieldName": "review_decision"
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 12,
+            "height": 6
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    },
+    {
+      "name": "38159df9",
+      "displayName": "Global Filters",
+      "layout": [
+        {
+          "widget": {
+            "name": "region",
+            "queries": [
+              {
+                "name": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a046e31439bf02b052f74f0664_region",
+                "query": {
+                  "datasetName": "2c2c7970",
+                  "fields": [
+                    {
+                      "name": "region",
+                      "expression": "`region`"
+                    },
+                    {
+                      "name": "region_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a11c8518d3afe4c5540b22876e_region",
+                "query": {
+                  "datasetName": "f1b6c8eb",
+                  "fields": [
+                    {
+                      "name": "region",
+                      "expression": "`region`"
+                    },
+                    {
+                      "name": "region_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Region",
+                  "fields": []
+                }
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "region",
+                    "queryName": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a046e31439bf02b052f74f0664_region"
+                  },
+                  {
+                    "fieldName": "region",
+                    "queryName": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a11c8518d3afe4c5540b22876e_region"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "policy-year",
+            "queries": [
+              {
+                "name": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a046e31439bf02b052f74f0664_policy_year",
+                "query": {
+                  "datasetName": "2c2c7970",
+                  "fields": [
+                    {
+                      "name": "policy_year",
+                      "expression": "`policy_year`"
+                    },
+                    {
+                      "name": "policy_year_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Policy Year",
+                  "fields": []
+                }
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "policy_year",
+                    "queryName": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a046e31439bf02b052f74f0664_policy_year"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 1,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "coverage-line",
+            "queries": [
+              {
+                "name": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a046e31439bf02b052f74f0664_coverage_line",
+                "query": {
+                  "datasetName": "2c2c7970",
+                  "fields": [
+                    {
+                      "name": "coverage_line",
+                      "expression": "`coverage_line`"
+                    },
+                    {
+                      "name": "coverage_line_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Coverage Line",
+                  "fields": []
+                }
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "coverage_line",
+                    "queryName": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a046e31439bf02b052f74f0664_coverage_line"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 1,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "currency",
+            "queries": [
+              {
+                "name": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a046e31439bf02b052f74f0664_currency",
+                "query": {
+                  "datasetName": "2c2c7970",
+                  "fields": [
+                    {
+                      "name": "currency",
+                      "expression": "`currency`"
+                    },
+                    {
+                      "name": "currency_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Currency",
+                  "fields": []
+                }
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "currency",
+                    "queryName": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a046e31439bf02b052f74f0664_currency"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 6,
+            "width": 1,
+            "height": 2
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_GLOBAL_FILTERS",
+      "layoutVersion": "GRID_V1"
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "widgetHeaderAlignment": "ALIGNMENT_UNSPECIFIED"
+    },
+    "applyModeEnabled": false
+  }
+}
