@@ -1,9 +1,5 @@
 # Milestone 5: Interactive HITL Underwriting Workbench & Agent Desk (Databricks App with OBO)
 resources:
-  experiments:
-    insureops_hitl_experiment:
-      name: /Users/${workspace.current_user.userName}/insureops_hitl_app_${bundle.target}
-
   apps:
     insureops_hitl_app:
       name: ${var.app_name}

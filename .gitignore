@@ -60,6 +60,7 @@ data/samples/*
 # Personal learning guides, interview logs, AI workspace rules, and internal design drafts
 GEMINI.md
 docs/INTERVIEW_PREP_LOG.md
+docs/INTERVIEW_SYSTEM_WALKTHROUGH.md
 docs/SKILL_GAP_AND_RESUME_MATRIX.md
 docs/databricks_learning_plan_and_resources_report.md
 docs/designs/

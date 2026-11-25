@@ -10,9 +10,8 @@ from pathlib import Path
 from databricks.sdk import WorkspaceClient
 
 from src.common.databricks_sql import _SQL_IDENTIFIER_RE as _IDENTIFIER_RE
-from src.common.databricks_sql import execute_sql_statement
+from src.common.databricks_sql import DEFAULT_WAREHOUSE_ID, execute_sql_statement
 
-DEFAULT_WAREHOUSE_ID = "66112ab93958d237"
 _BRACED_VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 _MALFORMED_BRACE_RE = re.compile(r"\$\{(?![A-Za-z_][A-Za-z0-9_]*\})")
 _DOLLAR_TAG_RE = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$")

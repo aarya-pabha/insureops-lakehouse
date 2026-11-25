@@ -26,10 +26,11 @@ sync:
 include:
   - "resources/schemas_and_volumes.yml"
   - "*.local.yml"
-  # Milestone-gated resource configs (uncomment as each milestone lands):
+  # Bundle resource definitions:
   - "resources/medallion_pipeline.pipeline.yml"     # M2: Lakeflow SDP & Auto CDC
   - "resources/insureops_orchestrator.job.yml"       # M3: AI SQL extraction, reconciliation & Gold workflow
   - "resources/agent_eval.job.yml"                   # M4: AI Search lifecycle & MLflow 3 agent eval gate
+  - "resources/experiments.yml"                      # M5: MLflow 3 HITL App tracking experiment
   - "resources/underwriting_app.app.yml"             # M5: OBO FastAPI HITL Databricks App
   - "resources/underwriting_dashboard.dashboard.yml" # M6: AI/BI Lakeview executive dashboard
 
@@ -89,6 +90,7 @@ targets:
   prod:
     mode: production
     workspace:
+      # Enterprise prod deployments typically use a Service Principal or shared /Workspace/Production/.bundle/${bundle.name} path
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
     variables:
       catalog: "insureops"

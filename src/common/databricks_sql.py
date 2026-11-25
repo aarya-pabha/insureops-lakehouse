@@ -16,6 +16,7 @@ from databricks.sdk.service.sql import (
     StatementParameterListItem,
 )
 
+DEFAULT_WAREHOUSE_ID = "66112ab93958d237"
 _ACTIVE_STATES = frozenset({"PENDING", "RUNNING"})
 _FAILED_STATES = frozenset({"FAILED", "CANCELED", "CLOSED"})
 _SQL_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

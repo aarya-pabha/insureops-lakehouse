@@ -14,6 +14,7 @@ from databricks.sdk import WorkspaceClient
 from databricks.sdk.errors import DatabricksError, NotFound
 
 from scripts.deploy_sql import execute_sql
+from src.common.databricks_sql import DEFAULT_WAREHOUSE_ID
 
 REQUIRED_ENDPOINTS = (
     "databricks-meta-llama-3-3-70b-instruct",
@@ -253,7 +254,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--schema", default="underwriting", help="Target Unity Catalog schema")
     parser.add_argument(
         "--warehouse-id",
-        default="66112ab93958d237",
+        default=DEFAULT_WAREHOUSE_ID,
         help="Serverless SQL warehouse ID",
     )
     parser.add_argument(

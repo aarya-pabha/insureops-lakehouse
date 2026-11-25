@@ -43,17 +43,15 @@ from src.agents.llm_benchmark import (
     validate_https_host,
 )
 from src.common.databricks_sql import (
+    DEFAULT_WAREHOUSE_ID,
     execute_sql_statement,
     validate_sql_identifier,
 )
 from src.common.financials import parse_decimal
 
-_validate_sql_identifier = validate_sql_identifier
-
 DEFAULT_EMBEDDING_ENDPOINT = "databricks-gte-large-en"
 DEFAULT_CATALOG = "insureops_dev"
 DEFAULT_SCHEMA = "underwriting"
-DEFAULT_WAREHOUSE_ID = "66112ab93958d237"
 DEFAULT_VS_INDEX_SUFFIX = "_vs_index"
 DEFAULT_GUIDELINE_TABLE = "silver_guideline_chunks"
 DEFAULT_CHUNK_CACHE_TTL_SECONDS = 300.0
@@ -578,8 +576,8 @@ class UnderwritingAgent(ResponsesAgent):
         chunk_cache_ttl_seconds: float = DEFAULT_CHUNK_CACHE_TTL_SECONDS,
     ) -> None:
         super().__init__()
-        self.catalog = _validate_sql_identifier(catalog, "catalog")
-        self.schema = _validate_sql_identifier(schema, "schema")
+        self.catalog = validate_sql_identifier(catalog, "catalog")
+        self.schema = validate_sql_identifier(schema, "schema")
         self.warehouse_id = warehouse_id
         self.llm_endpoint = llm_endpoint
         self.embedding_endpoint = embedding_endpoint

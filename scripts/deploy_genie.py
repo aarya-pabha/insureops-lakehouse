@@ -209,11 +209,6 @@ def extract_genie_query_attachment(message: Any) -> tuple[str | None, str | None
     return None, None
 
 
-def extract_genie_sql(message: Any) -> str | None:
-    """Extract the generated SQL string from a GenieMessage attachment."""
-    return extract_genie_query_attachment(message)[1]
-
-
 def _fetch_attachment_rows(
     workspace: WorkspaceClient,
     *,

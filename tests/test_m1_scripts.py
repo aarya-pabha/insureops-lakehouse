@@ -70,9 +70,9 @@ def test_deploy_sql_render_rejects_missing_unsafe_or_malformed_placeholders() ->
     assert (
         render_sql_template(
             "CREATE POLICY p TO `account users` EXCEPT `${admin_principal}`;",
-            {"admin_principal": "ampabha@iu.edu"},
+            {"admin_principal": "admin@example.com"},
         )
-        == "CREATE POLICY p TO `account users` EXCEPT `ampabha@iu.edu`;"
+        == "CREATE POLICY p TO `account users` EXCEPT `admin@example.com`;"
     )
 
     with pytest.raises(ValueError, match="placeholder"):
@@ -294,7 +294,7 @@ def test_deploy_sql_file_live_execution_and_cli_main(
             "--schema",
             "underwriting",
             "--admin-principal",
-            "ampabha@iu.edu",
+            "admin@example.com",
         ]
     )
     assert exit_code == 0
@@ -305,7 +305,7 @@ def test_deploy_sql_file_live_execution_and_cli_main(
     assert executed == [
         ("CREATE SCHEMA IF NOT EXISTS insureops_dev.underwriting", "insureops_dev", None),
         (
-            "GRANT USAGE ON SCHEMA insureops_dev.underwriting TO `ampabha@iu.edu`",
+            "GRANT USAGE ON SCHEMA insureops_dev.underwriting TO `admin@example.com`",
             "insureops_dev",
             "underwriting",
         ),

@@ -113,8 +113,8 @@ Keep workspace spend near `$0/hr` outside active demo or evaluation runs:
 
 1. **Stop Databricks App compute immediately after interactive HITL testing:**
    ```powershell
-   databricks apps stop insureops-uw-ampabha --profile dev
-   databricks apps get insureops-uw-ampabha --profile dev --output json
+   databricks apps stop <app-name> --profile dev
+   databricks apps get <app-name> --profile dev --output json
    ```
    Confirm `compute_status.state` reports `"STOPPED"`.
 2. **Confirm zero active AI Search endpoints:**

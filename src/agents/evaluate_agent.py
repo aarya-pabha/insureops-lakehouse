@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import inspect
 import json
 import os
@@ -41,9 +42,9 @@ from src.agents.underwriting_agent import (
     UnderwritingAgent,
     _execute_sql_rows,
     _extract_response_text,
-    _validate_sql_identifier,
     redact_pii,
 )
+from src.common.databricks_sql import validate_sql_identifier
 from src.common.financials import parse_decimal
 
 DEFAULT_MIN_PASS_RATE = 0.85
@@ -262,8 +263,8 @@ def _hydrate_quarantine_queue_case(
     warehouse_id: str,
 ) -> list[dict[str, Any]]:
     """Hydrate evergreen EVAL-07 expectations against the live UC quarantine queue."""
-    catalog = _validate_sql_identifier(catalog, "catalog")
-    schema = _validate_sql_identifier(schema, "schema")
+    catalog = validate_sql_identifier(catalog, "catalog")
+    schema = validate_sql_identifier(schema, "schema")
     if workspace is None or getattr(workspace, "statement_execution", None) is None:
         return cases
     if not any(case.get("expectations", {}).get("case_id") == "EVAL-07" for case in cases):
@@ -323,8 +324,8 @@ def run_evaluation(
     profile: str | None = None,
 ) -> dict[str, Any]:
     """Run MLflow 3 genai.evaluate() across the curated underwriting golden dataset."""
-    catalog = _validate_sql_identifier(catalog, "catalog")
-    schema = _validate_sql_identifier(schema, "schema")
+    catalog = validate_sql_identifier(catalog, "catalog")
+    schema = validate_sql_identifier(schema, "schema")
     ws = configure_databricks_mlflow_auth(profile, workspace_cls=WorkspaceClient)
     try:
         resolved_experiment = (
@@ -333,6 +334,10 @@ def run_evaluation(
             or f"/Users/{ws.current_user.me().user_name}/insureops_benchmark"
         )
         mlflow.set_tracking_uri("databricks")
+        tracing_cfg = getattr(mlflow, "config", None)
+        if hasattr(tracing_cfg, "enable_async_logging"):
+            with contextlib.suppress(Exception):
+                tracing_cfg.enable_async_logging()
         mlflow.set_experiment(resolved_experiment)
 
         cases = _hydrate_quarantine_queue_case(

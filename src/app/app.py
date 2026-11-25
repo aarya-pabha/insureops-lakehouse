@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
+import hashlib
 import json
 import os
 import re
 import threading
 import time
 import uuid
-from collections.abc import AsyncGenerator, Generator, Mapping
+from collections import OrderedDict
+from collections.abc import AsyncGenerator, Callable, Generator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from decimal import Decimal
@@ -18,6 +19,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import anyio
+import mlflow
 import uvicorn
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.errors import PermissionDenied, Unauthenticated
@@ -39,10 +41,9 @@ from src.agents.underwriting_agent import (
     UnderwritingAgent,
     _enrich_quarantine_math_note,
     _extract_user_messages,
-    _validate_sql_identifier,
     resolve_workspace_client,
 )
-from src.common.databricks_sql import execute_sql_statement
+from src.common.databricks_sql import execute_sql_statement, validate_sql_identifier
 from src.common.financials import parse_decimal, reconcile_amounts
 
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -150,11 +151,11 @@ def load_settings(environ: Mapping[str, str] | None = None) -> AppSettings:
     default_cat = derived[0] if derived else DEFAULT_CATALOG
     default_schema = derived[1] if derived else DEFAULT_SCHEMA
 
-    catalog = _validate_sql_identifier(
+    catalog = validate_sql_identifier(
         (env.get("INSUREOPS_CATALOG") or "").strip() or default_cat,
         "catalog",
     )
-    schema = _validate_sql_identifier(
+    schema = validate_sql_identifier(
         (env.get("INSUREOPS_SCHEMA") or "").strip() or default_schema,
         "schema",
     )
@@ -298,14 +299,98 @@ def obo_token_scope(token: str | None) -> Generator[None, None, None]:
         OBO_USER_TOKEN.reset(ctx_token)
 
 
+class _OboWorkspaceCache:
+    """Thread-safe, bounded short-TTL cache of OBO WorkspaceClients keyed by token hash."""
+
+    def __init__(self, *, ttl_seconds: float = 60.0, max_entries: int = 64) -> None:
+        self._ttl_seconds = ttl_seconds
+        self._max_entries = max_entries
+        self._lock = threading.Lock()
+        self._entries: OrderedDict[str, tuple[float, WorkspaceClient]] = OrderedDict()
+
+    @staticmethod
+    def _cache_key(token: str) -> str:
+        return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+    def get_or_create(
+        self,
+        token: str,
+        factory: Callable[[], WorkspaceClient],
+    ) -> WorkspaceClient:
+        key = self._cache_key(token)
+        now = time.monotonic()
+        stale: list[WorkspaceClient] = []
+
+        with self._lock:
+            expired_keys = [
+                k
+                for k, (created_at, _) in self._entries.items()
+                if now - created_at >= self._ttl_seconds
+            ]
+            for k in expired_keys:
+                _, ws = self._entries.pop(k)
+                stale.append(ws)
+            existing = self._entries.get(key)
+            if existing is not None:
+                self._entries.move_to_end(key)
+                cached_ws = existing[1]
+            else:
+                cached_ws = None
+
+        for ws in stale:
+            close_workspace_session(ws)
+
+        if cached_ws is not None:
+            return cached_ws
+
+        created_ws = factory()
+        evicted: list[WorkspaceClient] = []
+        chosen_ws = created_ws
+        with self._lock:
+            existing_after = self._entries.get(key)
+            if (
+                existing_after is not None
+                and (time.monotonic() - existing_after[0]) < self._ttl_seconds
+            ):
+                self._entries.move_to_end(key)
+                chosen_ws = existing_after[1]
+                evicted.append(created_ws)
+            else:
+                self._entries[key] = (time.monotonic(), created_ws)
+                while len(self._entries) > self._max_entries:
+                    _, old_ws = self._entries.popitem(last=False)
+                    evicted.append(old_ws)
+
+        for ws in evicted:
+            if ws is not chosen_ws:
+                close_workspace_session(ws)
+        return chosen_ws
+
+    def close_all(self) -> None:
+        with self._lock:
+            clients = [ws for _, ws in self._entries.values()]
+            self._entries.clear()
+        for ws in clients:
+            close_workspace_session(ws)
+
+
 @contextlib.contextmanager
 def _obo_sql_workspace(
     token: str | None,
     settings: AppSettings,
     fallback_ws: WorkspaceClient | None = None,
+    cache: _OboWorkspaceCache | None = None,
 ) -> Generator[WorkspaceClient, None, None]:
-    """Create an OBO-scoped WorkspaceClient for SQL calls and close any per-request session."""
+    """Yield an OBO-scoped WorkspaceClient, reusing short-TTL cached OBO sessions."""
     with obo_token_scope(token):
+        if token and cache is not None:
+            ws = cache.get_or_create(
+                token,
+                lambda: resolve_workspace_client(fallback_ws, profile=settings.profile),
+            )
+            yield ws
+            return
+
         ws = resolve_workspace_client(fallback_ws, profile=settings.profile)
         try:
             yield ws
@@ -448,16 +533,18 @@ def _normalize_optional_claim_id(claim_id: str | None) -> str | None:
 
 
 def _aggregate_portfolio_rows(policies: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    grouped: dict[tuple[str, str], dict[str, Any]] = {}
+    grouped: dict[tuple[str, str, str], dict[str, Any]] = {}
     for pol in policies:
         region = str(pol.get("region") or "UNKNOWN")
         status = str(pol.get("policy_status") or "ACTIVE")
-        key = (region, status)
+        currency = str(pol.get("currency") or "USD").strip().upper() or "USD"
+        key = (region, status, currency)
         bucket = grouped.setdefault(
             key,
             {
                 "region": region,
                 "policy_status": status,
+                "currency": currency,
                 "policy_count": 0,
                 "_premium": Decimal("0.00"),
                 "_tiv": Decimal("0.00"),
@@ -473,12 +560,18 @@ def _aggregate_portfolio_rows(policies: list[dict[str, Any]]) -> list[dict[str, 
 
     ordered = sorted(
         grouped.values(),
-        key=lambda item: (-item["_incurred"], item["region"], item["policy_status"]),
+        key=lambda item: (
+            -item["_incurred"],
+            item["region"],
+            item["currency"],
+            item["policy_status"],
+        ),
     )
     return [
         {
             "region": item["region"],
             "policy_status": item["policy_status"],
+            "currency": item["currency"],
             "policy_count": item["policy_count"],
             "total_premium": f"{item['_premium']:.2f}",
             "total_tiv": f"{item['_tiv']:.2f}",
@@ -537,14 +630,22 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI) -> AsyncGenerator[None, None]:
+        tracing_cfg = getattr(mlflow, "config", None)
+        if hasattr(tracing_cfg, "enable_async_logging"):
+            with contextlib.suppress(Exception):
+                tracing_cfg.enable_async_logging()
         _get_or_init_agent(fastapi_app)
         try:
             yield
         finally:
+            fastapi_app.state._obo_ws_cache.close_all()
             if fastapi_app.state._owns_agent and fastapi_app.state.agent is not None:
                 fastapi_app.state.agent.close()
                 fastapi_app.state.agent = None
                 fastapi_app.state._owns_agent = False
+            if hasattr(mlflow, "flush_trace_async_logging"):
+                with contextlib.suppress(Exception):
+                    mlflow.flush_trace_async_logging()
 
     fastapi_app = FastAPI(
         title="InsureOps Underwriting & HITL Workbench",
@@ -555,6 +656,7 @@ def create_app(
     fastapi_app.state.workspace_client = workspace_client
     fastapi_app.state.agent = agent
     fastapi_app.state._owns_agent = agent is None
+    fastapi_app.state._obo_ws_cache = _OboWorkspaceCache()
 
     fastapi_app.add_middleware(_SecurityHeadersMiddleware)
     if _STATIC_DIR.exists():
@@ -609,6 +711,7 @@ def create_app(
                 user_token,
                 resolved_settings,
                 fallback_ws=fastapi_app.state.workspace_client,
+                cache=fastapi_app.state._obo_ws_cache,
             ) as ws:
                 cols, rows = execute_sql_statement(
                     ws,
@@ -666,6 +769,7 @@ def create_app(
                 user_token,
                 resolved_settings,
                 fallback_ws=fastapi_app.state.workspace_client,
+                cache=fastapi_app.state._obo_ws_cache,
             ) as ws:
                 cols, rows = execute_sql_statement(
                     ws,
@@ -780,6 +884,7 @@ def create_app(
                 user_token,
                 resolved_settings,
                 fallback_ws=fastapi_app.state.workspace_client,
+                cache=fastapi_app.state._obo_ws_cache,
             ) as ws:
                 cols, rows = execute_sql_statement(
                     ws,
@@ -865,14 +970,14 @@ def create_app(
         )
         agg_sql = (
             f"{live_claims_cte}"
-            "SELECT g.region, g.policy_status, COUNT(*) AS policy_count, "
+            "SELECT g.region, g.policy_status, g.currency, COUNT(*) AS policy_count, "
             "CAST(COALESCE(SUM(g.written_premium), 0) AS DECIMAL(12, 2)) AS total_premium, "
             "CAST(COALESCE(SUM(g.tiv_amount), 0) AS DECIMAL(12, 2)) AS total_tiv, "
             "CAST(COALESCE(SUM(g.total_incurred), 0) AS DECIMAL(12, 2)) AS total_incurred, "
             "CAST(COALESCE(SUM(g.claim_count), 0) AS BIGINT) AS claim_count "
             "FROM merged_gold AS g "
-            "GROUP BY g.region, g.policy_status "
-            "ORDER BY total_incurred DESC, g.region ASC"
+            "GROUP BY g.region, g.policy_status, g.currency "
+            "ORDER BY total_incurred DESC, g.region ASC, g.currency ASC"
         )
 
         try:
@@ -880,6 +985,7 @@ def create_app(
                 user_token,
                 resolved_settings,
                 fallback_ws=fastapi_app.state.workspace_client,
+                cache=fastapi_app.state._obo_ws_cache,
             ) as ws:
                 pol_cols, pol_rows = execute_sql_statement(
                     ws,
@@ -910,21 +1016,89 @@ def create_app(
 
         total_policies = 0
         total_claims = 0
-        total_premium = Decimal("0.00")
-        total_tiv = Decimal("0.00")
-        total_incurred = Decimal("0.00")
+        by_currency: dict[str, dict[str, Any]] = {}
         for row_dict in aggregates:
-            total_policies += int(row_dict.get("policy_count") or 0)
-            total_claims += int(row_dict.get("claim_count") or 0)
-            total_premium += parse_decimal(row_dict.get("total_premium")) or Decimal("0.00")
-            total_tiv += parse_decimal(row_dict.get("total_tiv")) or Decimal("0.00")
-            total_incurred += parse_decimal(row_dict.get("total_incurred")) or Decimal("0.00")
+            currency = str(row_dict.get("currency") or "USD").strip().upper() or "USD"
+            bucket = by_currency.setdefault(
+                currency,
+                {
+                    "policy_count": 0,
+                    "claim_count": 0,
+                    "total_premium": Decimal("0.00"),
+                    "total_tiv": Decimal("0.00"),
+                    "total_incurred": Decimal("0.00"),
+                },
+            )
+            pol_cnt = int(row_dict.get("policy_count") or 0)
+            clm_cnt = int(row_dict.get("claim_count") or 0)
+            prem = parse_decimal(row_dict.get("total_premium")) or Decimal("0.00")
+            tiv = parse_decimal(row_dict.get("total_tiv")) or Decimal("0.00")
+            inc = parse_decimal(row_dict.get("total_incurred")) or Decimal("0.00")
 
-        loss_ratio = (
-            ((total_incurred / total_premium) * Decimal("100")).quantize(Decimal("0.1"))
-            if total_premium > Decimal("0.00")
-            else Decimal("0.0")
-        )
+            total_policies += pol_cnt
+            total_claims += clm_cnt
+            bucket["policy_count"] += pol_cnt
+            bucket["claim_count"] += clm_cnt
+            bucket["total_premium"] += prem
+            bucket["total_tiv"] += tiv
+            bucket["total_incurred"] += inc
+
+        totals_by_currency: list[dict[str, Any]] = []
+        for cur in sorted(by_currency):
+            bucket = by_currency[cur]
+            cur_prem = bucket["total_premium"]
+            cur_inc = bucket["total_incurred"]
+            cur_lr = (
+                ((cur_inc / cur_prem) * Decimal("100")).quantize(Decimal("0.1"))
+                if cur_prem > Decimal("0.00")
+                else Decimal("0.0")
+            )
+            totals_by_currency.append(
+                {
+                    "currency": cur,
+                    "policy_count": bucket["policy_count"],
+                    "claim_count": bucket["claim_count"],
+                    "total_premium": f"{cur_prem:.2f}",
+                    "total_tiv": f"{bucket['total_tiv']:.2f}",
+                    "total_incurred": f"{cur_inc:.2f}",
+                    "loss_ratio_pct": f"{cur_lr:.1f}",
+                }
+            )
+
+        if len(totals_by_currency) == 1:
+            only_cur = totals_by_currency[0]
+            totals: dict[str, Any] = {
+                "currency": only_cur["currency"],
+                "is_mixed_currency": False,
+                "policy_count": total_policies,
+                "claim_count": total_claims,
+                "total_premium": only_cur["total_premium"],
+                "total_tiv": only_cur["total_tiv"],
+                "total_incurred": only_cur["total_incurred"],
+                "loss_ratio_pct": only_cur["loss_ratio_pct"],
+            }
+        elif len(totals_by_currency) > 1:
+            totals = {
+                "currency": "MIXED",
+                "is_mixed_currency": True,
+                "policy_count": total_policies,
+                "claim_count": total_claims,
+                "total_premium": None,
+                "total_tiv": None,
+                "total_incurred": None,
+                "loss_ratio_pct": None,
+            }
+        else:
+            totals = {
+                "currency": "USD",
+                "is_mixed_currency": False,
+                "policy_count": 0,
+                "claim_count": 0,
+                "total_premium": "0.00",
+                "total_tiv": "0.00",
+                "total_incurred": "0.00",
+                "loss_ratio_pct": "0.0",
+            }
         _log_event(
             "hitl_portfolio_loaded",
             request_id=request_id,
@@ -935,14 +1109,8 @@ def create_app(
             latency_ms=round((time.monotonic() - started) * 1000, 1),
         )
         return {
-            "totals": {
-                "policy_count": total_policies,
-                "claim_count": total_claims,
-                "total_premium": f"{total_premium:.2f}",
-                "total_tiv": f"{total_tiv:.2f}",
-                "total_incurred": f"{total_incurred:.2f}",
-                "loss_ratio_pct": f"{loss_ratio:.1f}",
-            },
+            "totals": totals,
+            "totals_by_currency": totals_by_currency,
             "aggregates": aggregates,
             "policies": policies,
         }
@@ -1041,6 +1209,7 @@ def create_app(
                 user_token,
                 resolved_settings,
                 fallback_ws=fastapi_app.state.workspace_client,
+                cache=fastapi_app.state._obo_ws_cache,
             ) as ws:
                 cols, rows = execute_sql_statement(
                     ws,
@@ -1253,94 +1422,73 @@ def create_app(
             )
             return result
 
-        async def _sse_generator() -> AsyncGenerator[str, None]:
-            queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
-            cancel_event = threading.Event()
-            loop = asyncio.get_running_loop()
-
-            def _enqueue(item: tuple[str, Any]) -> None:
-                with contextlib.suppress(RuntimeError):
-                    loop.call_soon_threadsafe(queue.put_nowait, item)
-
-            def _worker() -> None:
-                started = time.monotonic()
-                custom_meta: dict[str, Any] = {}
-                stream_status = "ok"
-                try:
-                    with (
-                        obo_token_scope(user_token),
-                        contextlib.closing(active_agent.predict_stream(agent_req)) as stream_iter,
-                    ):
-                        for event in stream_iter:
-                            if cancel_event.is_set():
-                                stream_status = "cancelled"
-                                break
-                            payload_dict = (
-                                event.model_dump(exclude_none=True)
-                                if hasattr(event, "model_dump")
-                                else dict(event)
-                            )
-                            if isinstance(payload_dict.get("custom_outputs"), dict):
-                                custom_meta = payload_dict["custom_outputs"]
-                            _enqueue(("event", payload_dict))
-                except Exception as exc:
-                    stream_status = "error"
-                    safe_msg = _sanitize_error_message(exc, secret_token=user_token)
-                    _log_event(
-                        "agent_stream_error",
-                        _secret_token=user_token,
-                        request_id=request_id,
-                        method="POST",
-                        path="/api/invocations",
-                        stream=True,
-                        error_code=type(exc).__name__,
-                        error=safe_msg,
-                    )
-                    _enqueue(
-                        (
-                            "error",
-                            {"type": "error", "message": safe_msg or "Stream error"},
-                        )
-                    )
-                finally:
-                    logged_status = (
-                        200
-                        if stream_status == "ok"
-                        else (499 if stream_status == "cancelled" else 500)
-                    )
-                    _log_event(
-                        "agent_invocation",
-                        request_id=request_id,
-                        method="POST",
-                        path="/api/invocations",
-                        status_code=logged_status,
-                        stream=True,
-                        latency_ms=round((time.monotonic() - started) * 1000, 1),
-                        retrieval_backend=custom_meta.get("retrieval_backend"),
-                        bind_refused=custom_meta.get("bind_refused"),
-                        pii_redacted=custom_meta.get("pii_redacted"),
-                    )
-                    _enqueue(("done", None))
-
-            worker = threading.Thread(target=_worker, name=f"sse-{request_id}", daemon=True)
+        def _sse_sync_stream() -> Generator[str, None, None]:
+            started = time.monotonic()
+            custom_meta: dict[str, Any] = {}
+            stream_status = "ok"
             yield ": stream-open\n\n"
-            worker.start()
+            stream_iter: Any = None
             try:
+                with obo_token_scope(user_token):
+                    stream_iter = active_agent.predict_stream(agent_req)
                 while True:
-                    kind, data = await queue.get()
-                    if kind == "event":
-                        yield f"data: {json.dumps(data)}\n\n"
-                    elif kind == "error":
-                        yield f"event: error\ndata: {json.dumps(data)}\n\n"
-                    else:
-                        yield "data: [DONE]\n\n"
-                        break
+                    with obo_token_scope(user_token):
+                        try:
+                            event = next(stream_iter)
+                        except StopIteration:
+                            break
+                    payload_dict = (
+                        event.model_dump(exclude_none=True)
+                        if hasattr(event, "model_dump")
+                        else dict(event)
+                    )
+                    if isinstance(payload_dict.get("custom_outputs"), dict):
+                        custom_meta = payload_dict["custom_outputs"]
+                    yield f"data: {json.dumps(payload_dict)}\n\n"
+                yield "data: [DONE]\n\n"
+            except GeneratorExit:
+                stream_status = "cancelled"
+                raise
+            except Exception as exc:
+                stream_status = "error"
+                safe_msg = _sanitize_error_message(exc, secret_token=user_token)
+                _log_event(
+                    "agent_stream_error",
+                    _secret_token=user_token,
+                    request_id=request_id,
+                    method="POST",
+                    path="/api/invocations",
+                    stream=True,
+                    error_code=type(exc).__name__,
+                    error=safe_msg,
+                )
+                err_json = json.dumps({"type": "error", "message": safe_msg or "Stream error"})
+                yield f"event: error\ndata: {err_json}\n\n"
+                yield "data: [DONE]\n\n"
             finally:
-                cancel_event.set()
-                await anyio.to_thread.run_sync(worker.join, 1.0)
+                if stream_iter is not None:
+                    close_fn = getattr(stream_iter, "close", None)
+                    if callable(close_fn):
+                        with obo_token_scope(user_token), contextlib.suppress(Exception):
+                            close_fn()
+                logged_status = (
+                    200 if stream_status == "ok" else (499 if stream_status == "cancelled" else 500)
+                )
+                _log_event(
+                    "agent_invocation",
+                    request_id=request_id,
+                    method="POST",
+                    path="/api/invocations",
+                    status_code=logged_status,
+                    stream=True,
+                    latency_ms=round((time.monotonic() - started) * 1000, 1),
+                    retrieval_backend=custom_meta.get("retrieval_backend"),
+                    bind_refused=custom_meta.get("bind_refused"),
+                    pii_redacted=custom_meta.get("pii_redacted"),
+                )
 
         return StreamingResponse(
-            _sse_generator(),
+            _sse_sync_stream(),
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache, no-transform",

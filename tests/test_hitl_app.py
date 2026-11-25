@@ -590,18 +590,29 @@ def test_invocations_sync_and_sse_stream_preserve_obo_token_across_chunks() -> N
 def test_bare_databricks_host_normalized_in_resolve_workspace_client(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("DATABRICKS_HOST", "adb-7405604471942737.17.azuredatabricks.net")
+    captured: dict[str, Any] = {}
+
+    class _FakeOboWorkspaceClient:
+        def __init__(self, *, host: str, token: str, auth_type: str) -> None:
+            captured["host"] = host
+            captured["token"] = token
+            captured["auth_type"] = auth_type
+            self.config = type("Cfg", (), {"host": host})()
+
+    agent_mod = importlib.import_module("src.agents.underwriting_agent")
+    monkeypatch.setattr(agent_mod, "WorkspaceClient", _FakeOboWorkspaceClient)
+    monkeypatch.setenv("DATABRICKS_HOST", "adb-example.17.azuredatabricks.net")
     token = OBO_USER_TOKEN.set("obo_tok_host_check")
     try:
         ws = resolve_workspace_client()
-        try:
-            assert ws.config.host == "https://adb-7405604471942737.17.azuredatabricks.net"
-        finally:
-            from src.agents.llm_benchmark import close_workspace_session
+        assert ws.config.host == "https://adb-example.17.azuredatabricks.net"
+        assert captured == {
+            "host": "https://adb-example.17.azuredatabricks.net",
+            "token": "obo_tok_host_check",
+            "auth_type": "pat",
+        }
 
-            close_workspace_session(ws)
-
-        monkeypatch.setenv("DATABRICKS_HOST", "http://adb-7405604471942737.17.azuredatabricks.net")
+        monkeypatch.setenv("DATABRICKS_HOST", "http://adb-example.17.azuredatabricks.net")
         with pytest.raises(RuntimeError, match="https://"):
             resolve_workspace_client()
     finally:
@@ -687,9 +698,13 @@ def test_bundle_app_yaml_and_static_assets_contract() -> None:
     app_bundle = yaml.safe_load(
         (repo_root / "resources" / "underwriting_app.app.yml").read_text(encoding="utf-8")
     )
+    experiments_bundle = yaml.safe_load(
+        (repo_root / "resources" / "experiments.yml").read_text(encoding="utf-8")
+    )
     databricks_yaml = yaml.safe_load((repo_root / "databricks.yml").read_text(encoding="utf-8"))
     databricks_ignore = (repo_root / ".databricksignore").read_text(encoding="utf-8")
 
+    assert "experiments" not in app_bundle["resources"]
     app_def = app_bundle["resources"]["apps"]["insureops_hitl_app"]
     resource_names = {entry["name"] for entry in app_def["resources"]}
     env_value_froms = {entry["valueFrom"] for entry in app_yaml["env"] if "valueFrom" in entry}
@@ -698,11 +713,13 @@ def test_bundle_app_yaml_and_static_assets_contract() -> None:
     assert "iam.current-user:read" not in app_def["user_api_scopes"]
     assert "sql" in app_def["user_api_scopes"]
     assert "model-serving" in app_def["user_api_scopes"]
-    assert "description" not in app_bundle["resources"]["experiments"]["insureops_hitl_experiment"]
+    exp_def = experiments_bundle["resources"]["experiments"]["insureops_hitl_experiment"]
+    assert "description" not in exp_def
 
     assert "*.md" not in databricks_yaml["sync"]["exclude"]
     assert "README.md" not in databricks_yaml["sync"]["exclude"]
     assert "README.md" not in databricks_ignore.splitlines()
+    assert any("experiments.yml" in item for item in databricks_yaml["include"])
     assert any("underwriting_app.app.yml" in item for item in databricks_yaml["include"])
 
     index_html = (repo_root / "src" / "app" / "static" / "index.html").read_text(encoding="utf-8")
@@ -725,7 +742,7 @@ def test_bundle_app_yaml_and_static_assets_contract() -> None:
     assert settings.require_obo is False
 
     app_env_settings = load_settings(
-        {"DATABRICKS_APP_NAME": "insureops-uw-ampabha", "DATABRICKS_HOST": "adb.test"}
+        {"DATABRICKS_APP_NAME": "insureops-uw-app", "DATABRICKS_HOST": "adb.test"}
     )
     assert app_env_settings.require_obo is True
     assert os.environ.get("REQUIREMENTS_TXT_UNUSED", "1") == "1"
@@ -897,18 +914,19 @@ def test_policy_history_portfolio_routes_and_obo_401(monkeypatch) -> None:
                     ]
                 ],
             )
-        if "GROUP BY g.region, g.policy_status" in q:
+        if "GROUP BY g.region, g.policy_status, g.currency" in q:
             return (
                 [
                     "region",
                     "policy_status",
+                    "currency",
                     "policy_count",
                     "total_premium",
                     "total_tiv",
                     "total_incurred",
                     "claim_count",
                 ],
-                [["US-NE", "ACTIVE", 2, "80000.00", "5000000.00", "20000.00", 3]],
+                [["US-NE", "ACTIVE", "USD", 2, "80000.00", "5000000.00", "20000.00", 3]],
             )
         return (
             [
@@ -1028,3 +1046,184 @@ def test_non_obo_reuses_agent_default_workspace_client(monkeypatch: pytest.Monke
     assert seen_fallbacks == [pooled_ws]
     assert closed_clients == []
     assert agent.closed is False
+
+
+def test_portfolio_separates_eur_and_usd_totals_without_mixing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import importlib
+
+    from fastapi.testclient import TestClient
+
+    app_mod = importlib.import_module("src.app.app")
+
+    pol_cols = [
+        "policy_id",
+        "region",
+        "policy_year",
+        "coverage_line",
+        "currency",
+        "written_premium",
+        "tiv_amount",
+        "sov_total_insured",
+        "total_incurred",
+        "claim_count",
+        "policy_status",
+    ]
+    pol_rows = [
+        [
+            "POL-1002",
+            "EU-FR",
+            2025,
+            "Commercial Property",
+            "EUR",
+            "104500.00",
+            "5000000.00",
+            "4250000.00",
+            "25000.00",
+            1,
+            "ACTIVE",
+        ],
+        [
+            "POL-1004",
+            "US-NY",
+            2026,
+            "General Liability",
+            "USD",
+            "84250.00",
+            "3000000.00",
+            "3000000.00",
+            "28500.00",
+            2,
+            "ACTIVE",
+        ],
+    ]
+
+    def _fake_sql(_ws: Any, _wid: str, sql: str, params: Any = None):
+        if "GROUP BY g.region, g.policy_status, g.currency" in sql:
+            return (
+                [
+                    "region",
+                    "policy_status",
+                    "currency",
+                    "policy_count",
+                    "total_premium",
+                    "total_tiv",
+                    "total_incurred",
+                    "claim_count",
+                ],
+                [
+                    ["EU-FR", "ACTIVE", "EUR", 1, "104500.00", "5000000.00", "25000.00", 1],
+                    ["US-NY", "ACTIVE", "USD", 1, "84250.00", "3000000.00", "28500.00", 2],
+                ],
+            )
+        lim = int(params[0].value) if params else 25
+        return (pol_cols, pol_rows[:lim])
+
+    monkeypatch.setattr(app_mod, "execute_sql_statement", _fake_sql)
+    client = TestClient(
+        app_mod.create_app(settings=_dev_settings(require_obo=False), workspace_client=object())
+    )
+
+    for url in ("/hitl/portfolio?limit=25", "/hitl/portfolio?limit=1"):
+        resp = client.get(url)
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["totals"]["is_mixed_currency"] is True
+        assert body["totals"]["currency"] == "MIXED"
+        assert body["totals"]["total_premium"] is None
+        assert body["totals"]["total_incurred"] is None
+        assert body["totals"]["loss_ratio_pct"] is None
+        assert body["totals"]["policy_count"] == 2
+        assert body["totals"]["claim_count"] == 3
+        by_cur = {entry["currency"]: entry for entry in body["totals_by_currency"]}
+        assert by_cur["EUR"]["total_premium"] == "104500.00"
+        assert by_cur["EUR"]["total_incurred"] == "25000.00"
+        assert by_cur["USD"]["total_premium"] == "84250.00"
+        assert by_cur["USD"]["total_incurred"] == "28500.00"
+
+
+def test_workbench_core_js_currency_null_and_markdown_override_parser() -> None:
+    import json
+    import shutil
+
+    node_bin = shutil.which("node")
+    assert node_bin is not None, "node executable must be available for static JS contract tests"
+
+    repo_root = Path(__file__).resolve().parents[1]
+    core_js_path = repo_root / "src" / "app" / "static" / "shared" / "workbench_core.js"
+    app_js = (repo_root / "src" / "app" / "static" / "app.js").read_text(encoding="utf-8")
+
+    assert "NULL_OR_MALFORMED_AMOUNT" in app_js
+    assert "Missing Amount" in app_js
+    for banned in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
+        assert banned not in app_js
+
+    script = f"""
+global.window = global;
+global.document = {{
+  querySelectorAll: () => [],
+  addEventListener: () => {{}},
+  body: {{}},
+}};
+global.CSS = {{ supports: () => false }};
+require({json.dumps(str(core_js_path))});
+const C = global.window.InsureOpsCore;
+const eur = C.formatMoney("98400.00", "EUR");
+if (!eur.startsWith("€") || !eur.includes("98,400.00")) {{
+  throw new Error("Unexpected EUR format: " + eur);
+}}
+const missing = C.formatMoney(null, "USD", {{ nullLabel: "Missing (NULL)" }});
+if (missing !== "Missing (NULL)") {{
+  throw new Error("Unexpected null format: " + missing);
+}}
+const promptText = [
+  "Reported Paid: $15,000.00, Reserve: $10,000.00, Incurred: $30,000.00.",
+  "Recommended override: **Paid Amount:** $15,000.00, " +
+    "**Reserve Amount:** $10,000.00, **Incurred Amount:** $25,000.00."
+].join("\\n");
+const sugg = C.extractAgentOverrideSuggestion(promptText);
+if (
+  !sugg ||
+  sugg.paid !== "15000.00" ||
+  sugg.reserve !== "10000.00" ||
+  sugg.incurred !== "25000.00"
+) {{
+  throw new Error("Unexpected override parse: " + JSON.stringify(sugg));
+}}
+"""
+    proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"stderr: {proc.stderr}"
+
+
+def test_obo_sql_workspace_cache_reuses_same_token_isolates_users_and_closes_on_shutdown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created: list[Any] = []
+    closed: list[Any] = []
+
+    def _fake_resolve(*_args: Any, **_kwargs: Any) -> Any:
+        client = _StubWorkspaceClient(user_name=f"user_{len(created)}@insureops.com")
+        created.append(client)
+        return client
+
+    def _fake_sql(_ws: Any, _wid: str, _sql: str, **_kwargs: Any):
+        return (["claim_id"], [])
+
+    monkeypatch.setattr(_APP_MODULE, "resolve_workspace_client", _fake_resolve)
+    monkeypatch.setattr(_APP_MODULE, "close_workspace_session", closed.append)
+    monkeypatch.setattr(_APP_MODULE, "execute_sql_statement", _fake_sql)
+
+    app = create_app(settings=_dev_settings(require_obo=True), agent=_StubAgent())
+    with TestClient(app) as client:
+        r1 = client.get("/hitl/quarantine", headers={"x-forwarded-access-token": "obo_user_a"})
+        r2 = client.get("/hitl/quarantine", headers={"x-forwarded-access-token": "obo_user_a"})
+        r3 = client.get("/hitl/quarantine", headers={"x-forwarded-access-token": "obo_user_b"})
+        assert r1.status_code == 200
+        assert r2.status_code == 200
+        assert r3.status_code == 200
+        assert len(created) == 2
+        assert closed == []
+
+    assert len(closed) == 2
+    assert set(closed) == set(created)

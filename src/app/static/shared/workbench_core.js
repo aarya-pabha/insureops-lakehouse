@@ -12,16 +12,34 @@
     return Number(whole) * 100 + Number(frac.padEnd(2, "0"));
   }
 
-  function formatUsd(raw) {
-    const text = String(raw ?? "").trim();
+  function formatMoney(raw, currency = "USD", options = {}) {
+    const code = String(currency || "USD").trim().toUpperCase() || "USD";
+    const text = raw === null || raw === undefined ? "" : String(raw).trim();
     const num = Number(text);
     if (!text || Number.isNaN(num)) {
-      return "$0.00";
+      if (options.nullLabel !== undefined) {
+        return options.nullLabel;
+      }
+      return formatMoney(0, code);
     }
-    return `$${num.toLocaleString("en-US", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    })}`;
+    try {
+      return new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: code,
+        currencyDisplay: "narrowSymbol",
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(num);
+    } catch {
+      return `${code} ${num.toLocaleString("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`;
+    }
+  }
+
+  function formatUsd(raw) {
+    return formatMoney(raw, "USD");
   }
 
   function formatDecimalInput(raw) {
@@ -117,20 +135,26 @@
   function extractAgentOverrideSuggestion(text) {
     const content = String(text || "");
     if (!content) return null;
+    const cleaned = content.replace(/[*_`]+/g, "");
 
-    const findLabelAmount = (labelRegex) => {
-      const m = content.match(labelRegex);
-      if (!m) return null;
-      const cents = parseCents(m[1]);
-      return cents === null ? null : (cents / 100).toFixed(2);
+    const findLastLabelAmount = (labelRegex) => {
+      let lastCents = null;
+      for (const m of cleaned.matchAll(labelRegex)) {
+        const cents = parseCents(m[1]);
+        if (cents !== null) lastCents = cents;
+      }
+      return lastCents === null ? null : (lastCents / 100).toFixed(2);
     };
 
-    const paid = findLabelAmount(/\bpaid(?:\s+amount)?\s*(?:of|:|=|is|to)?\s*\$?([\d,]+(?:\.\d{1,2})?)/i);
-    const reserve = findLabelAmount(
-      /\breserve(?:\s+amount)?\s*(?:of|:|=|is|to)?\s*\$?([\d,]+(?:\.\d{1,2})?)/i
+    const amt = "(?:[$€£]|(?:USD|EUR|GBP)\\s*)?\\s*([\\d,]+(?:\\.\\d{1,2})?)";
+    const paid = findLastLabelAmount(
+      new RegExp(`\\bpaid(?:\\s+amount)?\\s*(?:of|:|=|is|to)?\\s*${amt}`, "gi")
     );
-    let incurred = findLabelAmount(
-      /\bincurred(?:\s+amount)?\s*(?:of|:|=|is|to)?\s*\$?([\d,]+(?:\.\d{1,2})?)/i
+    const reserve = findLastLabelAmount(
+      new RegExp(`\\breserve(?:\\s+amount)?\\s*(?:of|:|=|is|to)?\\s*${amt}`, "gi")
+    );
+    let incurred = findLastLabelAmount(
+      new RegExp(`\\bincurred(?:\\s+amount)?\\s*(?:of|:|=|is|to)?\\s*${amt}`, "gi")
     );
 
     if (paid !== null && reserve !== null && incurred === null) {
@@ -498,6 +522,7 @@
 
   window.InsureOpsCore = {
     parseCents,
+    formatMoney,
     formatUsd,
     formatDecimalInput,
     createSvgIcon,

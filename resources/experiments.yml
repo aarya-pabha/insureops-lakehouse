@@ -1,0 +1,5 @@
+# Milestone 5: MLflow 3 tracking experiment for the HITL Underwriting Workbench App
+resources:
+  experiments:
+    insureops_hitl_experiment:
+      name: /Users/${workspace.current_user.userName}/insureops_hitl_app_${bundle.target}

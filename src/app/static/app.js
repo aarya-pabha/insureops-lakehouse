@@ -241,9 +241,9 @@
           ["Insured Entity", pol.insured_name || "Redacted"],
           ["Producing Broker", pol.broker_name || "Direct"],
           ["Coverage Line", `${pol.coverage_line || "Property"} (${pol.policy_year || "-"})`],
-          ["Written Premium", C.formatUsd(pol.written_premium)],
-          ["Policy Limit", C.formatUsd(pol.limit_amount)],
-          ["Total Insured Value", C.formatUsd(pol.tiv_amount)],
+          ["Written Premium", C.formatMoney(pol.written_premium, pol.currency)],
+          ["Policy Limit", C.formatMoney(pol.limit_amount, pol.currency)],
+          ["Total Insured Value", C.formatMoney(pol.tiv_amount, pol.currency)],
         ];
         dl.replaceChildren(
           ...rows.map(([k, v]) => {
@@ -262,6 +262,7 @@
         policyDossierFields.replaceChildren(dl);
       }
 
+      const polCur = data.policy?.currency || "USD";
       const sibs = Array.isArray(data.claims) ? data.claims : [];
       if (sibs.length) {
         siblingClaimsList.replaceChildren(
@@ -269,7 +270,7 @@
             const li = document.createElement("li");
             li.textContent = `${sc.claim_id} (${
               sc.validation_status || sc.effective_status || "LOGGED"
-            }) · ${C.formatUsd(sc.incurred_amount)}`;
+            }) · ${C.formatMoney(sc.incurred_amount, sc.currency || polCur)}`;
             return li;
           })
         );
@@ -331,9 +332,17 @@
         ? "stamp-tag is-fault"
         : "stamp-tag";
 
-    const paidCents = Math.round(Number(claim.paid_amount || 0) * 100);
-    const reserveCents = Math.round(Number(claim.reserve_amount || 0) * 100);
-    const incurredCents = Math.round(Number(claim.incurred_amount || 0) * 100);
+    const isMissingAmt = (v) =>
+      v === null || v === undefined || String(v).trim() === "" || Number.isNaN(Number(v));
+    const paidMissing = isMissingAmt(claim.paid_amount);
+    const reserveMissing = isMissingAmt(claim.reserve_amount);
+    const incurredMissing = isMissingAmt(claim.incurred_amount);
+    const hasNullAmount =
+      paidMissing || reserveMissing || incurredMissing || rsn === "NULL_OR_MALFORMED_AMOUNT";
+
+    const paidCents = paidMissing ? 0 : Math.round(Number(claim.paid_amount) * 100);
+    const reserveCents = reserveMissing ? 0 : Math.round(Number(claim.reserve_amount) * 100);
+    const incurredCents = incurredMissing ? 0 : Math.round(Number(claim.incurred_amount) * 100);
     const expectedCents = paidCents + reserveCents;
     const varianceCents = Math.abs(expectedCents - incurredCents);
     const expected = expectedCents / 100;
@@ -341,19 +350,27 @@
       claim.reconciliation_variance !== undefined && claim.reconciliation_variance !== null
         ? Number(claim.reconciliation_variance)
         : varianceCents / 100;
-    const mathClean = varianceCents <= 1;
-    const hasNegative = paidCents < 0 || reserveCents < 0 || incurredCents < 0;
+    const mathClean = !hasNullAmount && varianceCents <= 1;
+    const hasNegative =
+      (!paidMissing && paidCents < 0) ||
+      (!reserveMissing && reserveCents < 0) ||
+      (!incurredMissing && incurredCents < 0);
 
-    valPaid.textContent = C.formatUsd(claim.paid_amount);
-    valReserve.textContent = C.formatUsd(claim.reserve_amount);
-    valExpected.textContent = C.formatUsd(expected.toFixed(2));
-    valIncurred.textContent = C.formatUsd(claim.incurred_amount);
-    valVariance.textContent = C.formatUsd(variance.toFixed(2));
+    valPaid.textContent = C.formatMoney(claim.paid_amount, "USD", { nullLabel: "Missing (NULL)" });
+    valReserve.textContent = C.formatMoney(claim.reserve_amount, "USD", {
+      nullLabel: "Missing (NULL)",
+    });
+    valExpected.textContent =
+      paidMissing || reserveMissing ? "N/A" : C.formatUsd(expected.toFixed(2));
+    valIncurred.textContent = C.formatMoney(claim.incurred_amount, "USD", {
+      nullLabel: "Missing (NULL)",
+    });
+    valVariance.textContent = hasNullAmount ? "N/A" : C.formatUsd(variance.toFixed(2));
 
-    valPaid.classList.toggle("is-fault-val", paidCents < 0);
-    valReserve.classList.toggle("is-fault-val", reserveCents < 0);
-    valIncurred.classList.toggle("is-fault-val", incurredCents < 0);
-    valVariance.classList.toggle("is-fault-val", !mathClean);
+    valPaid.classList.toggle("is-fault-val", paidMissing || paidCents < 0);
+    valReserve.classList.toggle("is-fault-val", reserveMissing || reserveCents < 0);
+    valIncurred.classList.toggle("is-fault-val", incurredMissing || incurredCents < 0);
+    valVariance.classList.toggle("is-fault-val", hasNullAmount || !mathClean);
 
     const conf = Number(claim.min_confidence);
     const hasConf =
@@ -366,7 +383,10 @@
       : "N/A";
     valOcrScore.classList.toggle("is-fault-val", lowOcr);
 
-    if (!mathClean) {
+    if (hasNullAmount) {
+      reconcileVerdict.textContent = "Missing Amount";
+      reconcileVerdict.className = "verdict-pill is-fault";
+    } else if (!mathClean) {
       reconcileVerdict.textContent = `Mismatch ${C.formatUsd(variance.toFixed(2))}`;
       reconcileVerdict.className = "verdict-pill is-fault";
     } else if (hasNegative) {
@@ -489,6 +509,7 @@
 
   function renderGoldPolicyDetailContent(detailCell, summaryPolicy, contextData) {
     const pol = contextData?.policy || summaryPolicy;
+    const polCur = pol?.currency || summaryPolicy.currency || "USD";
     const claims = Array.isArray(contextData?.claims) ? contextData.claims : [];
 
     const scd2Strip = document.createElement("div");
@@ -498,12 +519,12 @@
       ["Broker", pol?.broker_name || "Direct"],
       [
         "Policy Term Premium",
-        `${C.formatUsd(pol?.written_premium ?? summaryPolicy.written_premium)} (${
+        `${C.formatMoney(pol?.written_premium ?? summaryPolicy.written_premium, polCur)} (${
           pol?.policy_year || summaryPolicy.policy_year || "-"
         })`,
       ],
-      ["Policy Limit", C.formatUsd(pol?.limit_amount || 0)],
-      ["TIV", C.formatUsd(pol?.tiv_amount ?? summaryPolicy.tiv_amount)],
+      ["Policy Limit", C.formatMoney(pol?.limit_amount || 0, polCur)],
+      ["TIV", C.formatMoney(pol?.tiv_amount ?? summaryPolicy.tiv_amount, polCur)],
     ];
     scd2Strip.replaceChildren(
       ...metaPairs.map(([label, val]) => {
@@ -544,11 +565,13 @@
 
           const right = document.createElement("span");
           right.className = "gold-claim-desc";
-          const effAmt = C.formatUsd(cl.effective_incurred_amount ?? cl.incurred_amount);
+          const claimCur = cl.currency || polCur;
+          const effAmt = C.formatMoney(cl.effective_incurred_amount ?? cl.incurred_amount, claimCur);
           const descText = cl.loss_description ? ` · ${cl.loss_description}` : "";
-          right.textContent = `Paid ${C.formatUsd(cl.paid_amount)} + Reserve ${C.formatUsd(
-            cl.reserve_amount
-          )} = ${effAmt}${descText}`;
+          right.textContent = `Paid ${C.formatMoney(
+            cl.paid_amount,
+            claimCur
+          )} + Reserve ${C.formatMoney(cl.reserve_amount, claimCur)} = ${effAmt}${descText}`;
 
           li.replaceChildren(left, statusPill, right);
           return li;
@@ -635,7 +658,7 @@
 
       const prTd = document.createElement("td");
       prTd.className = "num-col";
-      prTd.textContent = C.formatUsd(p.written_premium);
+      prTd.textContent = C.formatMoney(p.written_premium, p.currency);
       if (isCancelled) {
         const sub = document.createElement("span");
         sub.className = "gold-cell-sub";
@@ -645,7 +668,7 @@
 
       const incTd = document.createElement("td");
       incTd.className = "num-col";
-      incTd.textContent = C.formatUsd(p.total_incurred);
+      incTd.textContent = C.formatMoney(p.total_incurred, p.currency);
 
       const lrTd = document.createElement("td");
       lrTd.className = "num-col";
@@ -814,12 +837,31 @@
         const statusParts = [`${activeCount} Active`];
         if (cancelledCount) statusParts.push(`${cancelledCount} Cancelled (Run-off)`);
         if (orphanCount) statusParts.push(`${orphanCount} Orphan Claim`);
-        goldbookSummaryCopy.textContent =
-          `${statusParts.join(" · ")} · ${C.formatUsd(
-            portData.totals.total_premium
-          )} in-force premium · ${C.formatUsd(portData.totals.total_incurred)} incurred (${
-            portData.totals.loss_ratio_pct
-          }% loss ratio). Click any policy row to expand claims.`;
+        const curTotals = Array.isArray(portData.totals_by_currency)
+          ? portData.totals_by_currency
+          : [];
+        let moneySummary = "";
+        if (curTotals.length > 1) {
+          moneySummary = curTotals
+            .map(
+              (c) =>
+                `${c.currency}: ${C.formatMoney(c.total_premium, c.currency)} premium · ${C.formatMoney(
+                  c.total_incurred,
+                  c.currency
+                )} incurred (${c.loss_ratio_pct}% LR)`
+            )
+            .join(" | ");
+        } else {
+          const singleCur = curTotals[0]?.currency || portData.totals.currency || "USD";
+          moneySummary = `${C.formatMoney(
+            portData.totals.total_premium,
+            singleCur
+          )} in-force premium · ${C.formatMoney(
+            portData.totals.total_incurred,
+            singleCur
+          )} incurred (${portData.totals.loss_ratio_pct}% loss ratio)`;
+        }
+        goldbookSummaryCopy.textContent = `${statusParts.join(" · ")} · ${moneySummary}. Click any policy row to expand claims.`;
       }
       renderGoldBookRows();
     } catch (err) {
