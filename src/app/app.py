@@ -28,7 +28,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from mlflow.types.responses import ResponsesAgentRequest
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.datastructures import MutableHeaders
 
 from src.agents.llm_benchmark import DEFAULT_OPEN_MODEL, close_workspace_session, redact_pii
@@ -220,6 +220,8 @@ def _log_event(
 class HitlDecisionRequest(BaseModel):
     """Validated payload submitted by the HITL review modal."""
 
+    model_config = ConfigDict(extra="forbid")
+
     claim_id: str
     decision: Literal["APPROVE", "REJECT", "OVERRIDE_VALUES"]
     override_paid: Decimal | str | int | float | None = None
@@ -247,12 +249,26 @@ class HitlDecisionRequest(BaseModel):
 class InvocationRequest(BaseModel):
     """MLflow ResponsesAgent /api/invocations request payload."""
 
+    model_config = ConfigDict(extra="forbid")
+
     input: list[dict[str, Any]] = Field(min_length=1, max_length=20)
     stream: bool = False
 
 
+def _append_vary_header(headers: MutableHeaders, token: str) -> None:
+    """Append a header name to Vary without clobbering existing directives."""
+    existing: list[str] = []
+    for raw in headers.getlist("Vary"):
+        existing.extend(part.strip() for part in raw.split(",") if part.strip())
+    if not any(part.lower() == token.lower() for part in existing):
+        existing.append(token)
+    headers["Vary"] = ", ".join(existing)
+
+
 class _SecurityHeadersMiddleware:
-    """Pure ASGI middleware enforcing POST Fetch Metadata and static headers."""
+    """Pure ASGI middleware enforcing Fetch Metadata checks and static headers."""
+
+    _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
     def __init__(self, asgi_app: Any) -> None:
         self.app = asgi_app
@@ -262,7 +278,8 @@ class _SecurityHeadersMiddleware:
             await self.app(scope, receive, send)
             return
 
-        if str(scope.get("method") or "").upper() == "POST":
+        method = str(scope.get("method") or "").upper()
+        if method in self._MUTATING_METHODS:
             sec_fetch_site = ""
             for key, val in scope.get("headers") or ():
                 if key.lower() == b"sec-fetch-site":
@@ -271,10 +288,11 @@ class _SecurityHeadersMiddleware:
             if sec_fetch_site and sec_fetch_site not in {"same-origin", "none"}:
                 resp = JSONResponse(
                     status_code=403,
-                    content={"detail": "Cross-site POST blocked by Fetch Metadata policy."},
+                    content={"detail": f"Cross-site {method} blocked by Fetch Metadata policy."},
                 )
                 for h_name, h_val in _SECURITY_HEADERS:
                     resp.headers.setdefault(h_name, h_val)
+                _append_vary_header(resp.headers, "Sec-Fetch-Site")
                 await resp(scope, receive, send)
                 return
 
@@ -284,6 +302,7 @@ class _SecurityHeadersMiddleware:
                 for h_name, h_val in _SECURITY_HEADERS:
                     if h_name.lower() not in headers:
                         headers[h_name] = h_val
+                _append_vary_header(headers, "Sec-Fetch-Site")
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
@@ -650,6 +669,7 @@ def create_app(
     fastapi_app = FastAPI(
         title="InsureOps Underwriting & HITL Workbench",
         version="2.0.0",
+        openapi_url=None if resolved_settings.require_obo else "/openapi.json",
         lifespan=lifespan,
     )
     fastapi_app.state.settings = resolved_settings
@@ -695,10 +715,10 @@ def create_app(
 
         fq_fn = f"{resolved_settings.catalog}.{resolved_settings.schema}.get_quarantine_queue"
         if normalized_claim is None:
-            sql = f"SELECT * FROM {fq_fn}(:p_limit)"
+            sql = f"SELECT * FROM {fq_fn}(:p_limit)"  # noqa: S608
             params = [StatementParameterListItem(name="p_limit", value=str(limit), type="INT")]
         else:
-            sql = f"SELECT * FROM {fq_fn}(:p_limit, :p_claim_id)"
+            sql = f"SELECT * FROM {fq_fn}(:p_limit, :p_claim_id)"  # noqa: S608
             params = [
                 StatementParameterListItem(name="p_limit", value=str(limit), type="INT"),
                 StatementParameterListItem(
@@ -759,7 +779,7 @@ def create_app(
             )
 
         fq_fn = f"{resolved_settings.catalog}.{resolved_settings.schema}.get_policy_claims"
-        sql = f"SELECT * FROM {fq_fn}(:p_policy_id)"
+        sql = f"SELECT * FROM {fq_fn}(:p_policy_id)"  # noqa: S608
         params = [
             StatementParameterListItem(name="p_policy_id", value=normalized_policy, type="STRING")
         ]
@@ -867,7 +887,8 @@ def create_app(
                 StatementParameterListItem(name="p_claim_id", value=normalized_claim, type="STRING")
             )
         sql = (
-            "SELECT claim_id, policy_id, region, CAST(claim_date AS STRING) AS claim_date, "
+            "SELECT claim_id, policy_id, region, "  # noqa: S608
+            "CAST(claim_date AS STRING) AS claim_date, "
             "paid_amount, reserve_amount, incurred_amount, "
             "effective_paid_amount, effective_reserve_amount, effective_incurred_amount, "
             "validation_status, effective_status, quarantine_reason, loss_description, "
@@ -929,7 +950,7 @@ def create_app(
         )
         fq_effective = f"{resolved_settings.catalog}.{resolved_settings.schema}.v_effective_claims"
         live_claims_cte = (
-            "WITH live_claims_agg AS ("
+            "WITH live_claims_agg AS ("  # noqa: S608
             "  SELECT policy_id, "
             "  MAX(region) AS claim_region, "
             "  COALESCE(YEAR(MIN(claim_date)), 0) AS claim_year, "
@@ -960,7 +981,7 @@ def create_app(
             ") "
         )
         policies_sql = (
-            f"{live_claims_cte}"
+            f"{live_claims_cte}"  # noqa: S608
             "SELECT g.policy_id, g.region, g.policy_year, g.coverage_line, g.currency, "
             "g.written_premium, g.tiv_amount, g.sov_total_insured, "
             "g.total_incurred, g.claim_count, g.policy_status "
@@ -969,7 +990,7 @@ def create_app(
             "LIMIT :p_limit"
         )
         agg_sql = (
-            f"{live_claims_cte}"
+            f"{live_claims_cte}"  # noqa: S608
             "SELECT g.region, g.policy_status, g.currency, COUNT(*) AS policy_count, "
             "CAST(COALESCE(SUM(g.written_premium), 0) AS DECIMAL(12, 2)) AS total_premium, "
             "CAST(COALESCE(SUM(g.tiv_amount), 0) AS DECIMAL(12, 2)) AS total_tiv, "
@@ -1159,14 +1180,14 @@ def create_app(
         fq_effective = f"{resolved_settings.catalog}.{resolved_settings.schema}.v_effective_claims"
         fq_reviews = f"{resolved_settings.catalog}.{resolved_settings.schema}.silver_claim_reviews"
         lookup_sql = (
-            "SELECT claim_id, validation_status, effective_status, "
+            "SELECT claim_id, validation_status, effective_status, "  # noqa: S608
             "CAST(source_extracted_at AS STRING) AS source_extracted_at "
             f"FROM {fq_effective} "
             "WHERE UPPER(claim_id) = UPPER(:p_claim_id) "
             "LIMIT 1"
         )
         merge_sql = (
-            f"MERGE INTO {fq_reviews} AS target\n"
+            f"MERGE INTO {fq_reviews} AS target\n"  # noqa: S608
             "USING (\n"
             "  SELECT\n"
             "    :p_review_id AS review_id,\n"
@@ -1506,7 +1527,7 @@ if __name__ == "__main__":
     app_port = int(os.environ.get("DATABRICKS_APP_PORT", "8000"))
     uvicorn.run(
         app,
-        host="0.0.0.0",
+        host="0.0.0.0",  # noqa: S104  # Databricks Apps container proxy listen
         port=app_port,
         proxy_headers=True,
         forwarded_allow_ips="*",

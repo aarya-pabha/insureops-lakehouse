@@ -1227,3 +1227,58 @@ def test_obo_sql_workspace_cache_reuses_same_token_isolates_users_and_closes_on_
 
     assert len(closed) == 2
     assert set(closed) == set(created)
+
+
+def test_request_schemas_forbid_extra_fields_and_openapi_gated_by_obo() -> None:
+    obo_app = create_app(settings=_dev_settings(require_obo=True), agent=_StubAgent())
+    with TestClient(obo_app) as client:
+        assert client.get("/openapi.json").status_code == 404
+        assert client.get("/docs").status_code == 404
+        assert client.get("/redoc").status_code == 404
+
+        extra_decision = client.post(
+            "/hitl/decision",
+            headers={"x-forwarded-access-token": "obo_user_tok"},
+            json={
+                "claim_id": "CLM-9004",
+                "decision": "APPROVE",
+                "rationale": "Looks valid.",
+                "unexpected_admin_flag": True,
+            },
+        )
+        assert extra_decision.status_code == 422
+
+        extra_chat = client.post(
+            "/api/invocations",
+            headers={"x-forwarded-access-token": "obo_user_tok"},
+            json={
+                "input": [{"role": "user", "content": "hi"}],
+                "stream": False,
+                "custom_inputs": {"obo_token": "smuggled"},
+            },
+        )
+        assert extra_chat.status_code == 422
+
+    open_app = create_app(settings=_dev_settings(require_obo=False), agent=_StubAgent())
+    with TestClient(open_app) as client:
+        assert client.get("/openapi.json").status_code == 200
+
+
+def test_fetch_metadata_mutating_methods_and_vary_header_and_health_check() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    app_yaml = yaml.safe_load((repo_root / "app.yaml").read_text(encoding="utf-8"))
+    assert app_yaml["health_check"] == {"path": "/health", "timeout_seconds": 60}
+
+    app = create_app(settings=_dev_settings(require_obo=True), agent=_StubAgent())
+    with TestClient(app) as client:
+        for method in ("put", "patch", "delete"):
+            blocked = getattr(client, method)(
+                "/hitl/decision",
+                headers={"Sec-Fetch-Site": "cross-site"},
+            )
+            assert blocked.status_code == 403
+            assert "Sec-Fetch-Site" in blocked.headers.get("vary", "")
+
+        health_resp = client.get("/health")
+        assert health_resp.status_code == 200
+        assert "Sec-Fetch-Site" in health_resp.headers.get("vary", "")

@@ -707,7 +707,10 @@ class UnderwritingAgent(ResponsesAgent):
     @mlflow.trace(span_type=SpanType.TOOL, name="query_policy_claims")
     def query_policy_claims(self, policy_id: str) -> list[dict[str, Any]]:
         """Query Unity Catalog UDTF get_policy_claims under the active workspace identity."""
-        sql = f"SELECT * FROM {self.catalog}.{self.schema}.get_policy_claims(:p_policy_id)"
+        sql = (  # validated catalog/schema identifiers + bound :p_policy_id
+            f"SELECT * FROM {self.catalog}.{self.schema}.get_policy_claims("  # noqa: S608
+            ":p_policy_id)"
+        )
         params = [StatementParameterListItem(name="p_policy_id", value=policy_id, type="STRING")]
         with self._workspace_scope() as ws:
             return _execute_sql_rows(ws, self.warehouse_id, sql, params=params)
@@ -723,11 +726,14 @@ class UnderwritingAgent(ResponsesAgent):
             claim_id.strip().upper() if isinstance(claim_id, str) and claim_id.strip() else None
         )
         if normalized_claim_id is None:
-            sql = f"SELECT * FROM {self.catalog}.{self.schema}.get_quarantine_queue(:p_limit)"
+            sql = (  # validated catalog/schema identifiers + bound :p_limit
+                f"SELECT * FROM {self.catalog}.{self.schema}.get_quarantine_queue("  # noqa: S608
+                ":p_limit)"
+            )
             params = [StatementParameterListItem(name="p_limit", value=str(int(limit)), type="INT")]
         else:
-            sql = (
-                f"SELECT * FROM {self.catalog}.{self.schema}.get_quarantine_queue("
+            sql = (  # validated catalog/schema identifiers + bound params
+                f"SELECT * FROM {self.catalog}.{self.schema}.get_quarantine_queue("  # noqa: S608
                 ":p_limit, :p_claim_id)"
             )
             params = [

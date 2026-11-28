@@ -124,7 +124,9 @@
                 "title": {
                   "value": "Written Premium",
                   "fields": []
-                }
+                },
+                "showDescription": true,
+                "description": "Select one Currency in Global Filters (EUR or USD) before reading consolidated totals."
               },
               "version": 2,
               "widgetType": "counter",
@@ -180,7 +182,9 @@
                 "title": {
                   "value": "Incurred Loss",
                   "fields": []
-                }
+                },
+                "showDescription": true,
+                "description": "Select one Currency in Global Filters (EUR or USD) before reading consolidated totals."
               },
               "version": 2,
               "widgetType": "counter",
@@ -489,7 +493,7 @@
             "name": "region",
             "queries": [
               {
-                "name": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a046e31439bf02b052f74f0664_region",
+                "name": "filter_ds_kpis_region",
                 "query": {
                   "datasetName": "2c2c7970",
                   "fields": [
@@ -506,7 +510,7 @@
                 }
               },
               {
-                "name": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a11c8518d3afe4c5540b22876e_region",
+                "name": "filter_ds_quarantine_region",
                 "query": {
                   "datasetName": "f1b6c8eb",
                   "fields": [
@@ -537,11 +541,11 @@
                 "fields": [
                   {
                     "fieldName": "region",
-                    "queryName": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a046e31439bf02b052f74f0664_region"
+                    "queryName": "filter_ds_kpis_region"
                   },
                   {
                     "fieldName": "region",
-                    "queryName": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a11c8518d3afe4c5540b22876e_region"
+                    "queryName": "filter_ds_quarantine_region"
                   }
                 ]
               }
@@ -559,7 +563,7 @@
             "name": "policy-year",
             "queries": [
               {
-                "name": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a046e31439bf02b052f74f0664_policy_year",
+                "name": "filter_ds_kpis_policy_year",
                 "query": {
                   "datasetName": "2c2c7970",
                   "fields": [
@@ -590,7 +594,7 @@
                 "fields": [
                   {
                     "fieldName": "policy_year",
-                    "queryName": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a046e31439bf02b052f74f0664_policy_year"
+                    "queryName": "filter_ds_kpis_policy_year"
                   }
                 ]
               }
@@ -608,7 +612,7 @@
             "name": "coverage-line",
             "queries": [
               {
-                "name": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a046e31439bf02b052f74f0664_coverage_line",
+                "name": "filter_ds_kpis_coverage_line",
                 "query": {
                   "datasetName": "2c2c7970",
                   "fields": [
@@ -639,7 +643,7 @@
                 "fields": [
                   {
                     "fieldName": "coverage_line",
-                    "queryName": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a046e31439bf02b052f74f0664_coverage_line"
+                    "queryName": "filter_ds_kpis_coverage_line"
                   }
                 ]
               }
@@ -657,7 +661,7 @@
             "name": "currency",
             "queries": [
               {
-                "name": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a046e31439bf02b052f74f0664_currency",
+                "name": "filter_ds_kpis_currency",
                 "query": {
                   "datasetName": "2c2c7970",
                   "fields": [
@@ -688,7 +692,7 @@
                 "fields": [
                   {
                     "fieldName": "currency",
-                    "queryName": "dashboards/01f1e6a01aab17d2978dc5d0f2500bf3/datasets/01f1e6a046e31439bf02b052f74f0664_currency"
+                    "queryName": "filter_ds_kpis_currency"
                   }
                 ]
               }

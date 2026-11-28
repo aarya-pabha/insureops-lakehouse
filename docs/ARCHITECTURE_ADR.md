@@ -1,95 +1,131 @@
 # Architecture decision records (ADR): InsureOps Lakehouse
 
-Status baseline: Branch `feat/insureops-v2` (Milestones 1 to 7 complete and verified on `dev`). Decisions below record verified platform constraints and production architecture (`ADR 001` to `ADR 005`).
+Architecture and engineering trade-off decisions (`ADR 001` through `ADR 006`) for the `insureops-lakehouse` platform on Azure Databricks (`insureops_dev.underwriting` in `dev`; `insureops.underwriting` in `prod`).
 
 ## ADR 001: Open-weight vs. closed-weight model evaluation on Foundation Model APIs
 
-- **Status:** Accepted (Verified live in M4)
+- **Status:** Accepted
 
 ### Context
 
-Insurance underwriting requires structured extraction from PDF loss runs and guideline-grounded QA while controlling token cost, latency, and PII exposure (`insured_ssn`, `broker_email`).
+Insurance underwriting requires structured extraction from PDF loss runs and guideline-grounded QA while controlling token cost, latency, and Personally Identifiable Information (PII) exposure (`insured_ssn`, `broker_email`).
 
 ### Decision
 
-Compare Azure Databricks-hosted open-weight `databricks-meta-llama-3-3-70b-instruct` (`response_format`) against closed-weight `databricks-claude-haiku-5-5` (OpenAI-compatible `tools` function calling with ephemeral `cache_control` on system prompt blocks and tool definitions after priming case 0, omitting both `response_format` and `temperature` because Claude 5.5 Chat Completions rejects both with HTTP `400`, and recording `cache_read_input_tokens` / `cache_creation_input_tokens` in `estimate_cost_usd()`) across a `15`-case golden evaluation dataset (`data/golden/eval_set.json`) using `mlflow.genai.evaluate()` (`MLFLOW_GENAI_EVAL_SKIP_TRACE_VALIDATION=true` with bounded data/scorer workers) with explicit `"databricks:/..."` judge models (`Correctness` graded against `expected_facts` only, `Safety`, `RetrievalGroundedness`, `Guidelines`, and `@scorer policy_authority_and_pii_scorer`). Use the `openai` SDK pointed strictly at Databricks `/serving-endpoints` rather than `databricks-openai` / `databricks-langchain` so local `.venv` PySpark tests remain free of transitive `databricks-connect` collisions, reuse one `WorkspaceClient` configured with a `32`-connection HTTP pool (`max_connection_pools=32`, `max_connections_per_pool=32`) across parallel benchmark models and MLflow logging, and apply linear-time atomic-regex `redact_pii()` before model invocation in both `llm_benchmark.py` and `underwriting_agent.py` (including whitespace-boundary split-TLD buffering in `predict_stream()`, explicit `mlflow.start_span(span_type=SpanType.LLM)` spans with redacted payloads and zero generator chunk events or `client` inputs, and buffered `$1,000,000.00` refusal enforcement).
+- **Provider routing & parameter compatibility:** Compare Azure Databricks-hosted `databricks-meta-llama-3-3-70b-instruct` (`response_format`) against `databricks-claude-haiku-5-5` (OpenAI-compatible `tools` function calling with ephemeral `cache_control` on system prompt blocks and tool definitions after priming case 0). Omit `response_format` and `temperature` on Claude 5.5 because Chat Completions rejects both with HTTP `400`, and record `cache_read_input_tokens` / `cache_creation_input_tokens` in `estimate_cost_usd()`.
+- **Packaging isolation & pooling:** Route calls via the `openai` SDK pointed strictly at Databricks `/serving-endpoints` rather than `databricks-openai` / `databricks-langchain` so local `.venv` PySpark tests stay free of transitive `databricks-connect` collisions. Reuse one `WorkspaceClient` configured with a `32`-connection HTTP pool (`max_connection_pools=32`, `max_connections_per_pool=32`).
+- **Privacy & MLflow 3 evaluation:** Apply linear-time atomic-regex `redact_pii()` before model invocation in both `llm_benchmark.py` and `underwriting_agent.py`, including whitespace-boundary split-TLD buffering in `predict_stream()`, explicit `mlflow.start_span(span_type=SpanType.LLM)` spans with redacted payloads, and buffered `$1,000,000.00` policy-limit bind refusal. Grade `15` golden cases (`data/golden/eval_set.json`) using `mlflow.genai.evaluate()` with explicit `"databricks:/..."` judge models (`Correctness`, `Safety`, `RetrievalGroundedness`, `Guidelines`, and `@scorer policy_authority_and_pii_scorer`).
 
 ### Consequences
 
-- Verified live on `dev`: on the full `15`-case structured extraction benchmark, both models achieved `100.00%` JSON validity and `100.00%` field/case exact match (`$0.006239` / `10,383` prompt tokens on Llama 3.3 70B vs. `$0.030053` / `18,808` prompt tokens on Claude Haiku 5.5), and a targeted 2-case Claude Haiku 5.5 check confirmed live ephemeral prompt caching (`cache_creation_input_tokens=1138` on case 0, `cache_read_input_tokens=1138` on case 1). On live `UnderwritingAgent` (`ResponsesAgent`, compiled statelessly with `checkpointer=False` and `32,000`-char capped `HYBRID` **AI Search** or single-flight TTL-cached NumPy Delta cosine retrieval) evaluation with MLflow `3.18.0`, the initial **AI Search** run (`62f96e27a74c4491bb62f90e500d827e`) passed at `0.9867` overall (`0.9333` `correctness`, `1.0` `underwriting_conciseness`, `1.0` `policy_authority_and_pii_scorer`, `1.0` `retrieval_groundedness`, `1.0` `safety`), and the prior `$0/hr` verification run (`a35db4aa8c3e455cb62ef39f3fc9e3f3`, sample trace `tr-ea72e4131c240b428d94a42ced9029bc`, `15/15` `delta_cosine`, `0` active **AI Search** endpoints) passed at `0.9733` overall (`1.0` `correctness`, `0.8667` `underwriting_conciseness`, `1.0` `policy_authority_and_pii_scorer`, `1.0` `retrieval_groundedness`, `1.0` `safety`, with `min_correctness = 0.85`). `evaluate_agent.py` dynamically hydrates `EVAL-07` from live `get_quarantine_queue`, fails the gate on mixed `ai_search`/`delta_cosine` fallback when `prefer_vector_search=True`, and `scripts/rag_lifecycle.py` polls `/api/2.0/vector-search/indexes/{index_name}` directly with `Accept` and `X-Databricks-Workspace-Id` headers (also exposing `index_detailed_state` in `get_rag_status`) because `databricks-sdk 0.166.0` `VectorIndexStatus` drops `detailed_state`.
-- Avoids third-party vendor keys by default while enforcing deterministic Decimal discrepancy enrichment and `$1,000,000.00` bind refusal in Python before LLM synthesis.
+- On the `15`-case structured extraction benchmark, both models achieved `100.00%` JSON validity and `100.00%` field/case exact match (`$0.006239` / `10,383` prompt tokens on Llama 3.3 70B vs. `$0.030053` / `18,808` prompt tokens on Claude Haiku 5.5), with live ephemeral prompt caching (`cache_creation_input_tokens=1138` -> `cache_read_input_tokens=1138`).
+- On `UnderwritingAgent` (`ResponsesAgent`, stateless `checkpointer=False` and `32,000`-char capped `HYBRID` Mosaic AI Vector Search / TTL-cached NumPy Delta cosine retrieval), evaluation scored **`0.9867`** overall with ephemeral Mosaic AI Vector Search (`0.9333` correctness, `1.0` safety/groundedness/policy) and **`0.9733`** overall on `$0/hr` Delta cosine fallback (`15/15` cases, `0` active endpoints).
+- `evaluate_agent.py` dynamically hydrates `EVAL-07` from live `get_quarantine_queue`, rejects mixed fallback runs when `prefer_vector_search=True`, and `scripts/rag_lifecycle.py` polls `/api/2.0/vector-search/indexes/{index_name}` directly because `databricks-sdk 0.166.0` `VectorIndexStatus` drops `detailed_state`.
 
 ## ADR 002: Native AI SQL parsing and typed VARIANT extraction over Loss Run PDFs
 
-- **Status:** Accepted (Verified live in M3)
+- **Status:** Accepted
 
 ### Context
 
-Broker loss run PDFs contain variable table formatting, mixed currency symbols (`$15,000.00`, `-$500.00`), and occasional arithmetic discrepancies or OCR uncertainty.
+Broker loss run PDFs contain variable table layouts, mixed currency formatting (`$15,000.00`, `-$500.00`), and occasional arithmetic discrepancies or OCR uncertainty.
 
 ### Decision
 
-Scan `/loss_runs` and `/broker_emails` subfolders directly with `READ_FILES(CONCAT(RTRIM('/', :volume_path), ...))`, parse binary PDFs once in a session `TEMP TABLE` via `ai_parse_document(content, MAP('version', '2.0', 'descriptionElementTypes', ''))`, and extract claim arrays with `ai_extract(..., MAP('version', '2.1', 'instructions', ..., 'enableCitations', 'true', 'enableConfidenceScores', 'true'))` into Variant-shredded (`delta.enableVariantShredding = true`) `bronze_raw_files` (`NULLIF(TRIM(...::STRING), '') IS NULL` guards against JSON `null` in `VARIANT`). Incrementally sync scalar leaf Field objects (`:value`, `:confidence_score`, `:citation_ids::ARRAY<INT>`), `metadata:citations`, and `source_modified_at AS extracted_at` into `bronze_extracted_claims` via an atomic `_delete_flag` `MERGE` over `tmp_pdfs_to_sync` at `$0` AI cost, classify broker emails via `ai_classify` v2.1 (label descriptions, `instructions`, and `confidence_score` evolved via `MERGE WITH SCHEMA EVOLUTION`), alias `READ_FILES(...) AS e` so hidden `_metadata` columns never collide, run `extract_documents` in parallel with `run_medallion_pipeline` (`performance_target`: `PERFORMANCE_OPTIMIZED` in `dev`, `STANDARD` in `prod`), and run deterministic `DECIMAL(12, 2)` reconciliation, deduplication before classification, Silver SCD1/SCD2 binder checks, single-pass `VALID`-only windows, and a no-op-guarded `MERGE` into `silver_claims` inside `reconcile_claims.py` on a zero-pip base `environment_version: "5"` (importing `src.common` from the synced workspace root on `sys.path`).
+- **Single-pass AI SQL extraction:** Scan `/loss_runs` and `/broker_emails` subfolders directly via `READ_FILES(...) AS e` (preventing hidden `_metadata` column collisions). Parse binary PDFs once in a session `TEMP TABLE` via `ai_parse_document` v2.0 and extract claims via `ai_extract` v2.1 (`instructions`, citations, confidence scores) into Variant-shredded `bronze_raw_files` (`delta.enableVariantShredding = true`, guarding JSON `null` in `VARIANT` with `NULLIF(TRIM(...::STRING), '') IS NULL`).
+- **Zero-AI incremental claim sync & email classification:** Sync scalar leaf fields (`:value`, `:confidence_score`, `:citation_ids::ARRAY<INT>`), `metadata:citations`, and `source_modified_at AS extracted_at` into `bronze_extracted_claims` via an atomic `_delete_flag` `MERGE` over `tmp_pdfs_to_sync`. Classify broker emails via `ai_classify` v2.1 evolved via `MERGE WITH SCHEMA EVOLUTION`.
+- **Parallelism & deterministic reconciliation:** Run `extract_documents` in parallel with `run_medallion_pipeline`, and execute deterministic `DECIMAL(12, 2)` reconciliation, deduplication, Silver SCD Type 1/2 binder verification, single-pass `VALID`-only windows, and no-op-guarded `MERGE` into `silver_claims` inside `reconcile_claims.py` (Serverless `environment_version: "5"`, importing `src.common` from the synced workspace root on `sys.path`).
 
 ### Consequences
 
-- Separates probabilistic LLM extraction in SQL from deterministic monetary arithmetic and window frequency metrics in PySpark.
-- Verified live on `dev`: `ai_extract` v2.1 mapped all 10 claims across 4 distinct carrier table schemas and emitted `confidence_score = 0` on `loss_run_q2_2026.pdf` even though values extracted cleanly, confirming why the deterministic `< 0.85` confidence gate and M5 HITL approval queue are necessary alongside math, sign, and policy checks.
-- Retains page/bounding-box citation metadata for human audit without storing fragile string-only JSON blobs in downstream analytics tables.
+- Separates probabilistic LLM extraction in SQL from deterministic monetary arithmetic and frequency windows in PySpark.
+- Confirms why the `< 0.85` confidence quarantine gate matters alongside math, sign, and policy checks: `ai_extract` v2.1 emitted `confidence_score = 0` on `loss_run_q2_2026.pdf` even on cleanly parsed numeric fields (`CLM-9003`), automatically routing it to HITL review.
+- Persists page/bounding-box citation metadata in `bronze_extracted_claims`, `silver_claims`, and `v_effective_claims` for SQL audit without cluttering downstream analytics.
 
 ## ADR 003: Selective Liquid Clustering on Silver/Gold analytical tables
 
-- **Status:** Accepted (M3 live on `silver_claims`, `silver_claim_reviews`, `gold_underwriting_summary`; M4 live on `silver_guideline_chunks`)
+- **Status:** Accepted
 
 ### Context
 
-Analytical queries filter underwriting metrics by geography (`region`), cohort (`policy_year`), coverage (`coverage_line`), claim/policy identifiers (`policy_id`, `claim_id`), and guideline embedding paths (`source_path`), where traditional static partitioning creates small files on modest datasets.
+Analytical queries filter underwriting metrics by geography (`region`), cohort (`policy_year`), coverage (`coverage_line`), identifiers (`policy_id`, `claim_id`), and guideline paths (`source_path`), where static partitioning creates small files on modest datasets.
 
 ### Decision
 
-Apply `CLUSTER BY` selectively on analytical Silver and Gold tables (`silver_claims` on `policy_id`, `silver_claim_reviews` on `claim_id`, `gold_underwriting_summary` on `(region, policy_year)`, and `silver_guideline_chunks` on `source_path`) rather than small Bronze ingestion tables, while maintaining `delta.enableChangeDataFeed = true` on `silver_guideline_chunks` via timestamp-gated caching (`LEFT ANTI JOIN tmp_cached_guideline_files` before `ai_prep_search`), dual-column hashing (`SHA2(CONCAT_WS(CHAR(0), chunk_to_retrieve, chunk_to_embed), 256)`), and incremental `MERGE ... WHEN MATCHED` (also repairing `NULL` or non-`1024` vectors) `... WHEN NOT MATCHED BY SOURCE THEN DELETE` instead of `CREATE OR REPLACE TABLE`.
+Apply `CLUSTER BY` selectively on analytical Silver and Gold tables (`silver_claims` on `policy_id`, `silver_claim_reviews` on `claim_id`, `gold_underwriting_summary` on `(region, policy_year)`, and `silver_guideline_chunks` on `source_path`) rather than small Bronze ingestion tables. Maintain `delta.enableChangeDataFeed = true` on `silver_guideline_chunks` via timestamp-gated caching (`LEFT ANTI JOIN tmp_cached_guideline_files`), dual-column `SHA2` hashing, and incremental `MERGE ... WHEN NOT MATCHED BY SOURCE THEN DELETE` instead of `CREATE OR REPLACE TABLE`.
 
 ### Consequences
 
-- Eliminates manual partition tuning and rigid partition rewrites on small-to-medium Delta tables while keeping `MERGE` updates incremental and AI Search Change Data Feed history intact (`$0` embedding churn on unchanged manuals).
+- Eliminates manual partition tuning and rigid partition rewrites on Delta tables while keeping `MERGE` updates incremental and Mosaic AI Vector Search Change Data Feed history intact (`$0` embedding churn on unchanged manuals).
 
 ## ADR 004: Single-writer HITL state, telemetry boundary, and compute cost control
 
-- **Status:** Accepted (Verified live across M3 to M5)
+- **Status:** Accepted
 
 ### Context
 
-Interactive analyst reviews and batch reconciliation jobs can collide under Delta optimistic concurrency if both mutate `silver_claims`. Meanwhile, the workspace provides Workspace Admin and `CREATE CATALOG` permissions only (no Account Admin access to `system.billing`, `system.lakeflow`, or Service Principal provisioning), and Databricks Apps OTLP telemetry streams via Zerobus Ingest (`LAKEFLOW_CONNECT` SKU billing).
+Interactive analyst reviews and batch reconciliation jobs collide under Delta optimistic concurrency if both mutate `silver_claims`. In addition, the workspace grants Workspace Admin and `CREATE CATALOG` privileges (not Account Admin access to `system.billing`), and Databricks Apps OTLP telemetry streams via paid Zerobus Ingest (`LAKEFLOW_CONNECT`).
 
 ### Decision
 
-1. **Single-writer claims architecture and OBO FastAPI workbench:** `reconcile_claims.py` writes only to `silver_claims`; interactive FastAPI + accessible Endorsement Folio UI (`src/app/app.py`, `src/app/static/*` with self-hosted WOFF2 fonts) forward the caller's `x-forwarded-access-token` (`user_api_scopes: [sql, model-serving]`) into `OBO_USER_TOKEN`, normalize bare Azure hostnames injected by Databricks Apps (`_normalize_raw_host`), resolve catalog/schema dynamically via read-only `guideline-chunks` `uc_securable` binding (`valueFrom`) without granting the App Service Principal writes to `silver_claim_reviews`, validate `OVERRIDE_VALUES` strictly via `parse_decimal` + `reconcile_amounts` (`422`), append exclusively via conditional `MERGE` to `silver_claim_reviews` (`409` on duplicate or Delta `ConcurrentAppendException` / `num_inserted_rows == 0`), query `get_quarantine_queue`, `get_policy_claims` (`/hitl/policy/{policy_id}`), `v_effective_claims` (`/hitl/history`), and single-query live `gold_underwriting_summary` + `v_effective_claims` (`/hitl/portfolio`) directly under OBO SQL without polluting MLflow `TOOL` spans, stream `/api/invocations` SSE on a single worker thread (`asyncio.Queue` + `StreamingResponse`) past pure ASGI CSP/Fetch Metadata middleware, and resolve downstream effective loss sums via `v_effective_claims` (`r.reviewed_at >= c.source_extracted_at`).
-2. **Zero-ingest telemetry default:** Capture generative AI latency, token counts, and `AGENT` / `EMBEDDING` / `RETRIEVER` / `LLM` / `TOOL` spans with MLflow 3 `@mlflow.trace` (retaining `OBO_USER_TOKEN` strictly in `ContextVar` outside traced arguments, scrubbing inline PII via `redact_span_pii`, and closing per-turn OBO HTTP sessions cleanly inside `_obo_turn_scope()` or `_obo_sql_workspace`), centralize Databricks Statement Execution polling/cancellation/pagination inside `src/common/databricks_sql.py`, configure `medallion_pipeline` to publish `event_log` into `${catalog}.${schema}.sdp_event_log` (`v_pipeline_health`), track HITL turnaround via Delta timestamps in `v_hitl_sla_aging`, and emit allowlisted stdout JSON logs (`_log_event`) redacting OBO tokens, Bearer/PAT/JWT strings, and PII. Keep Zerobus `telemetry_export_destinations` off.
-3. **Idle cost discipline:** Pause all job schedules under `dev`, set `max_retries: 0` and `retry_on_timeout: false` on `rag_up` and `run_agent_eval` inside `resources/agent_eval.job.yml` so transient job failures never double-bill managed **AI Search** provisioning, default the interactive App to `$0/hr` TTL-cached NumPy `rank_chunks_by_cosine` over `silver_guideline_chunks` (`INSUREOPS_PREFER_VECTOR_SEARCH: "false"`), keep `insureops_agent_eval` tearing down via `run_if: ALL_DONE`, and immediately stop the HITL Databricks App after verification (`databricks apps stop insureops-uw-app --profile dev`).
+1. **Single-writer claims flow & OBO FastAPI workbench (`src/app/`):**
+   - `reconcile_claims.py` writes only to `silver_claims`. Interactive FastAPI routes forward caller `x-forwarded-access-token` (`user_api_scopes: [sql, model-serving]`) via `OBO_USER_TOKEN` `ContextVar`, resolve catalog/schema dynamically from the `guideline-chunks` `uc_securable` binding (`valueFrom`), validate `OVERRIDE_VALUES` strictly via `parse_decimal` + `reconcile_amounts` (`422`), and append exclusively via conditional `MERGE` to `silver_claim_reviews` (`409 Conflict` on duplicate review or `ConcurrentAppendException`).
+   - Query `get_quarantine_queue`, `get_policy_claims`, `v_effective_claims` (`/hitl/history`), and single-query `gold_underwriting_summary` + `v_effective_claims` (`/hitl/portfolio`) directly under OBO SQL.
+   - Stream `/api/invocations` Server-Sent Events (SSE) using the synchronous generator `_sse_sync_stream()` passed to `StreamingResponse` (iterated by Starlette/AnyIO on its worker threadpool) past pure ASGI CSP and Fetch Metadata middleware.
+2. **Zero-ingest telemetry default:**
+   - Capture generative AI latency, token counts, and `AGENT` / `EMBEDDING` / `RETRIEVER` / `LLM` / `TOOL` spans with MLflow 3 `@mlflow.trace` while keeping `OBO_USER_TOKEN` strictly out of traced inputs and scrubbing PII via `redact_span_pii`.
+   - Manage per-turn agent OBO context via `_obo_turn_scope()` and pool `/hitl/*` OBO `WorkspaceClient` sessions in `_OboWorkspaceCache` (`60.0s` TTL, max `64` entries, closed on expiry, LRU eviction, and shutdown `close_all()`).
+   - Keep Zerobus `telemetry_export_destinations` disabled; rely on UC `sdp_event_log` (`v_pipeline_health`), Delta timestamps (`v_hitl_sla_aging`), and redacted stdout JSON (`_log_event`).
+3. **Idle cost discipline:**
+   - Keep `dev` job schedules `PAUSED`, configure `max_retries: 0` on `rag_up` / `run_agent_eval` in `resources/agent_eval.job.yml` with `run_if: ALL_DONE` teardown, default the HITL App to `$0/hr` NumPy Delta cosine retrieval (`INSUREOPS_PREFER_VECTOR_SEARCH: "false"`), and stop App compute after verification (`databricks apps stop ${var.app_name}`, defaulting in `dev` to `insureops-uw-${workspace.current_user.domain_friendly_name}`).
 
 ### Consequences
 
-- Verified live on `dev`: `insureops-uw-app` deployed via Python `3.12` `uv.lock` (PySpark-free `src.common.financials`), recorded `rev_ea665a99749a4389b845c25cd067cb2f` on `CLM-9004` (`OVERRIDDEN`, `10000.00 + 5000.00 = 15000.00`), rejected duplicate review with `409 Conflict`, streamed `$1.5M` bind refusal SSE under OBO, logged MLflow trace `tr-74c3c5aec0ac45becc37a3914f3a448a` in experiment `847764683484745`, transitioned cleanly to `STOPPED`, and kept active **AI Search** endpoints at `0`.
-- Eliminates concurrent-write corruption between nightly jobs and interactive reviews and keeps idle cloud billing near `$0/hr`.
-- Leaves `docs/reference_sql/enterprise_finops_reference.sql` unexecuted outside `src/setup/sql/` so account-level billing patterns stay documented without breaking `dev` deployments.
+- Prevents concurrent-write corruption between batch reconciliation and human endorsements while holding idle billing at `$0/hr`.
+- Isolates Account-Admin billing reference queries in [`docs/reference_sql/enterprise_finops_reference.sql`](reference_sql/enterprise_finops_reference.sql) outside runtime SQL deployment directories.
 
-## ADR 005: Default Storage catalogs, Spark 4.3 ANSI DECIMAL(12, 2), and M6 ABAC / Semantic BI
+## ADR 005: Default Storage catalogs, Spark 4.3 ANSI DECIMAL(12, 2), ABAC & Semantic BI
 
-- **Status:** Accepted (Verified live in M1 and M6)
+- **Status:** Accepted
 
 ### Context
 
-Probing the Azure Databricks student `dev` workspace surfaced three platform behaviors: (1) the metastore enforces Unity Catalog **Default Storage** (`Client.catalogs.create` without `storage_root` fails unless created with Default Storage in Catalog Explorer UI or SQL); (2) Spark `4.3` defaults `spark.sql.ansi.enabled = true`, causing standard `.cast(...)` on malformed strings or overflows to fail pipelines and `F.round` on strings to convert via binary `DOUBLE`; and (3) Account Admin is unavailable, requiring Workspace Admin verification for governed tags and `CREATE POLICY`. In Milestone 6, semantic BI also exposed multi-currency mixing (`USD` and `EUR` in `EU-DE`) and strict export portability rules across Lakeview and Genie v2 APIs.
+Probing the Azure Databricks workspace surfaced three constraints: (1) metastore Default Storage requires Catalog Explorer UI or SQL `CREATE CATALOG`, (2) Spark `4.3` defaults `spark.sql.ansi.enabled = true`, causing malformed `.cast(...)` calls to fail and `F.round` on strings to introduce binary `DOUBLE` drift, and (3) Workspace Admin lacks tag-assignment permission on built-in `class.*` tags (`PERMISSION_DENIED`), while `EU-DE` holds `EUR` and `US-*` holds `USD`.
 
 ### Decision
 
-1. **Workspace bootstrap (`scripts/probe_workspace.py`, Catalog Explorer UI):** Provision `insureops_dev` on Default Storage via Catalog Explorer UI (or SQL `CREATE CATALOG IF NOT EXISTS`), verify `AI Prep Search` Preview and Foundation Model endpoint readiness before deploying jobs, and keep DABs parameterized via `${var.catalog}.${var.schema}`.
-2. **ANSI-safe monetary precision (`src/common/financials.py`):** Standardize monetary parsing on `DecimalType(12, 2)` and `ROUND_HALF_UP`, normalizing currency strings via compact linear regex passes and casting once directly via `Column.try_cast(DecimalType(12, 2))` so Spark avoids binary `DOUBLE` drift and two-step double-rounding near boundary decimals.
-3. **Verified Milestone 6 ABAC governance (`src/setup/sql/02_uc_abac_governance.sql`):** Because Workspace Admin lacks tag-assignment permission on built-in `class.*` tags (`PERMISSION_DENIED`), bind user-owned governed tags (`pii_scope`, `region_scope`) across Silver and Gold columns and enforce schema-scoped policies (`mask_pii_columns`, `enforce_eu_region_rows`) using `TO \`account users\` EXCEPT \`${admin_principal}\`` (no parentheses around excluded principal) and deterministic `NULL`-safe UDFs (`mask_pii`, `filter_eu_region`).
-4. **Native-currency Semantic BI & Genie v2 (`03_metric_views.sql`, `src/bi/*`, `scripts/deploy_genie.py`):** Define `mv_underwriting_kpis` (YAML `1.1`) with `currency` as an explicit dimension, native-currency `number` formatting (avoiding hardcoded `$` on `EUR` rows), `MEASURE()` `portfolio_loss_ratio` composability, and `cumulative_incurred` windowing; deploy `underwriting_dashboard.lvdash.json` via DABs with bare table names and stripped dataset `catalog`/`schema` keys (`ds_kpis` custom `try_divide(SUM(incurred_loss), SUM(written_premium))`); and attach only `mv_underwriting_kpis` + `v_effective_claims` (excluding `gold_underwriting_summary`) in a sorted, 32-hex-ID `genie_space_template.json` graded via `scripts/deploy_genie.py` canonical multiset comparison (`>= 85%` gate).
+- **ANSI-safe monetary precision (`src/common/financials.py`):** Normalize currency strings via compact regex passes and cast once directly via `Column.try_cast(DecimalType(12, 2))` alongside `ROUND_HALF_UP`.
+- **Schema-scoped ABAC governance (`src/setup/sql/02_uc_abac_governance.sql`):** Bind user-owned governed tags (`pii_scope`, `region_scope`) across Silver and Gold columns and enforce `mask_pii_columns` and `enforce_eu_region_rows` using ``TO `account users` EXCEPT `${admin_principal}` `` (no parentheses around the excluded principal) with `NULL`-safe UDFs (`mask_pii`, `filter_eu_region`).
+- **Native-currency Semantic BI (`03_metric_views.sql`, `src/bi/*`, `scripts/deploy_genie.py`):** Define `mv_underwriting_kpis` (YAML `1.1`) with explicit `currency` grouping, native numeric formatting (avoiding hardcoded `$` on `EUR`), `MEASURE()` ratios, and `cumulative_incurred` windows. Deploy `underwriting_dashboard.lvdash.json` (`InsureOps Underwriting & Claims Executive Dashboard`) via DABs with bare table names, and validate `genie_space_template.json` (`InsureOps Underwriting & Claims Genie`, sorted arrays + 32-hex IDs over `mv_underwriting_kpis` and `v_effective_claims`) at `>= 85%` parity.
 
 ### Consequences
 
-- Unstructured landing storage (`/Volumes/insureops_dev/underwriting/raw_landing`) operates smoothly on Serverless compute without configuring external ADLS permissions per catalog, while requiring Serverless compute for Default Storage assets.
-- Future Silver/Gold monetary tables stay free of floating-point drift and ANSI cast crashes, and M6 governance proved live on `dev`: non-exempt test masked `insured_ssn`/`broker_email` to `'***REDACTED***'` and restricted rows to `EU-*` (`6` EU policies, `7` EU Gold rows, `5` EU `v_effective_claims` rows, `0` `POL-1004` rows) while admin exemption restored full visibility (`9` active, `10` Gold, `10` `v_effective_claims`).
-- Lakeview dashboard `01f1e6a677db1ab9b4e3e3540c06fef8` deployed cleanly via DABs (`insureops_dev.underwriting` injected per target), and Genie Space `01f1e6a86e601d46823961f8a79dc200` scored `10/10` (`100.00%`) against `data/golden/genie_eval_questions.json`.
+- Protects `EUR` vs. `USD` monetary integrity across Spark pipelines, Metric Views, Lakeview dashboards, and Genie SQL generation.
+- Confirmed non-admin masking (`'***REDACTED***'`) and fail-closed `EU-*` filtering (`6` active EU policies, `7` EU Gold rows, `5` EU `v_effective_claims` rows, `0` `US-*` leakage) while exempting `admin_principal`, and `10/10` (`100.00%`) Genie Agent SQL result-set parity.
+
+## ADR 006: OWASP LLM/Agentic 2026, NIST AI 600-1 & FastAPI Proxy Hardening
+
+- **Status:** Accepted
+
+### Context
+
+Regulated insurance workflows expose both HTTP proxy surfaces (FastAPI Databricks Apps workbench, SQL Warehouse parameters, locked Python packages) and GenAI risks (indirect prompt injection in PDFs/emails, trace PII leaks, privilege misuse, and unbounded spend).
+
+### Decision
+
+1. **Standards mapping (`OWASP LLM 2026`, `OWASP Agentic v1.0`, `NIST AI 600-1`):**
+   - `LLM01:2026` / `ASI01` (Prompt Injection & Goal Hijack): Static 3-node LangGraph workflow (`fetch_uc_evidence`, `fetch_guidelines`, `synthesize_response` between `START` and `END`) with deterministic `$1,000,000.00` policy-limit bind refusal and `DECIMAL(12,2)` arithmetic enforced outside the LLM (`check_bind_authority`, `reconcile_amounts`).
+   - `LLM02:2026` / `ASI06` (Sensitive Information Disclosure & Context Poisoning): Linear-time `redact_pii()` + `redact_span_pii()` MLflow span processor + streaming split-TLD buffer + stateless execution (`checkpointer=False`).
+   - `LLM03:2026` / `ASI02` / `ASI03` (Excessive Agency & Privilege Abuse): Only two read-only parameterized Unity Catalog UDTFs (`get_policy_claims`, `get_quarantine_queue`), bound via `StatementParameterListItem` + `validate_sql_identifier()`, executed under SHA-256-keyed `OBO_USER_TOKEN` `ContextVar`.
+   - `LLM04:2026` / `ASI04` (Supply Chain): Hash-locked `uv.lock`, Ruff `"S"` (flake8-bandit) linting, automated CI `google/osv-scanner-action` scanning `uv.lock`, and 40-char SHA-pinned GitHub Actions.
+   - `LLM08:2026` & `NIST AI 600-1`: Keep credentials and sole authorization checks out of prompts/chunks, run groundedness/safety/policy scorers, and keep human HITL endorsement authoritative via conditional `MERGE` (`ASI09`).
+2. **FastAPI & Databricks Apps proxy boundaries (`src/app/app.py`, `app.yaml`):**
+   - Apply `model_config = ConfigDict(extra="forbid")` on `HitlDecisionRequest` and `InvocationRequest` (rejecting untraced `custom_inputs`, `context`, or `databricks_options` keys with HTTP `422`).
+   - Disable Swagger/OpenAPI discovery when OBO is active (`openapi_url=None if resolved_settings.require_obo else "/openapi.json"`), returning `404` for `/openapi.json`, `/docs`, and `/redoc`.
+   - Extend `_SecurityHeadersMiddleware` Fetch Metadata (`Sec-Fetch-Site`) blocking across `POST`, `PUT`, `PATCH`, and `DELETE`, merging `Vary: Sec-Fetch-Site` on both `403` and normal responses without overwriting existing `Vary` values.
+   - Enforce `frame-ancestors 'none'` / `X-Frame-Options: DENY` to prevent clickjacking, rely on Databricks Apps' isolated reverse proxy boundary for `forwarded_allow_ips="*"`, and expose native `health_check: { path: "/health", timeout_seconds: 60 }` in `app.yaml`.
+
+### Consequences
+
+- Eliminates schema-discovery and mass-assignment vectors without breaking Databricks Apps OAuth redirects (`GET`), `X-Forwarded-*` headers, or programmatic Bearer `/api/invocations` callers.
+- Enforces automated dependency vulnerability gating in CI ahead of bundle deployment.

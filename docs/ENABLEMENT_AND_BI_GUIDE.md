@@ -53,8 +53,8 @@ ORDER BY policy_year;
 
 ### Lakeview Dashboard and Genie Space
 
-- **Lakeview Dashboard (`Underwriting & Claims Overview`):** Use the top Global Filters (`Region`, `Policy Year`, `Coverage Line`, `Currency`) to slice KPIs (`mv_underwriting_kpis`) alongside the quarantine table (`v_effective_claims`). Always select a single `Currency` when reading consolidated monetary cards.
-- **Genie Space (`InsureOps Underwriting & Claims Analyst`):** Ask natural-language questions about written premiums, loss ratios, policy status, or quarantined claims. Genie queries `mv_underwriting_kpis` and `v_effective_claims` under your identity, so non-admin users receive `EU-*` results automatically.
+- **Lakeview Dashboard (`InsureOps Underwriting & Claims Executive Dashboard`):** Use the top Global Filters (`Region`, `Policy Year`, `Coverage Line`, `Currency`) to slice KPIs (`mv_underwriting_kpis`) alongside the quarantine table (`v_effective_claims`). Always select a single `Currency` when reading consolidated monetary cards.
+- **Genie Space (`InsureOps Underwriting & Claims Genie`):** Ask natural-language questions about written premiums, loss ratios, policy status, or quarantined claims. Genie queries `mv_underwriting_kpis` and `v_effective_claims` under your identity, so non-admin users receive `EU-*` results automatically.
 
 ## 3. HITL workbench and workspace observability
 
@@ -62,8 +62,8 @@ ORDER BY policy_year;
 
 Claims with arithmetic mismatches (`paid + reserve != incurred`), negative values, unknown policy IDs, or low extraction confidence (`< 0.85`) land in the Endorsement Folio App with `effective_status = 'QUARANTINED'`:
 
-1. **Review the claim evidence:** Inspect the extracted amounts, quarantine reason, bounding-box citations, and the AI Underwriting Copilot's cited policy guidelines. Requests involving policies above `$1,000,000` TIV bind authority trigger an automatic referral warning.
-2. **Record a decision:** Choose **Approve** (accept extracted figures), **Reject** (exclude claim from Gold loss totals), or **Override Values** (supply corrected non-negative paid, reserve, and incurred amounts that reconcile exactly). Once a claim is reviewed, duplicate submissions for the same claim extraction are blocked so no reviewer overwrites another's completed decision silently.
+1. **Review the claim evidence:** Inspect the extracted amounts, quarantine reason, PDF volume file path, policy limit bar, and the AI Underwriting Copilot's cited policy guidelines. Requests involving policies above `$1,000,000` policy limit (`limit_amount`) bind authority trigger an automatic Senior Underwriter referral refusal. (Page/bounding-box citations are persisted in `bronze_extracted_claims`, `silver_claims`, and `v_effective_claims` for SQL audit.)
+2. **Record a decision:** Choose **Approve As Extracted** (accept extracted figures), **Issue Value Endorsement** (supply corrected non-negative paid, reserve, and incurred amounts that reconcile within the `$0.01` tolerance: `paid + reserve == incurred`), or **Reject & Exclude** (exclude claim from Gold loss totals). Duplicate submissions for the same claim extraction return `409 Conflict` so no reviewer overwrites another's completed decision silently.
 
 ### Observability cheat sheet
 
@@ -117,9 +117,9 @@ Keep workspace spend near `$0/hr` outside active demo or evaluation runs:
    databricks apps get <app-name> --profile dev --output json
    ```
    Confirm `compute_status.state` reports `"STOPPED"`.
-2. **Confirm zero active AI Search endpoints:**
+2. **Confirm zero active Mosaic AI Vector Search (AI Search) endpoints:**
    ```powershell
    uv run --no-sync python -m scripts.rag_lifecycle --action status --catalog insureops_dev --schema underwriting --profile dev
    ```
-   Confirm `endpoint_exists` is `false`. Always pair any temporary AI Search run with `--action down` (the eval job enforces `run_if: ALL_DONE`).
+   Confirm `endpoint_state` is `"ABSENT"` and `active_endpoint_count` is `0` (pass `--assert-zero-endpoints` to fail CI if any endpoint remains provisioned). Always pair any temporary AI Search run with `--action down` (the eval job enforces `run_if: ALL_DONE`).
 3. **Keep `dev` job schedules paused:** Never switch `pause_status: PAUSED` to `UNPAUSED` inside `dev` bundle targets (`resources/insureops_orchestrator.job.yml`).

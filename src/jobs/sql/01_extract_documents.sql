@@ -19,9 +19,6 @@ CREATE TABLE IF NOT EXISTS bronze_raw_files (
 ) USING DELTA
 TBLPROPERTIES ('delta.enableVariantShredding' = 'true');
 
-ALTER TABLE bronze_raw_files
-SET TBLPROPERTIES ('delta.enableVariantShredding' = 'true');
-
 CREATE TABLE IF NOT EXISTS bronze_extracted_claims (
   source_path STRING NOT NULL,
   claim_pos INT NOT NULL,

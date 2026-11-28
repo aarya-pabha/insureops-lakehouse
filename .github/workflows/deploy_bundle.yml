@@ -80,9 +80,23 @@ jobs:
           DATABRICKS_CLIENT_SECRET: ""
         run: databricks bundle validate --strict -t dev
 
+  osv_scan:
+    name: OSV Dependency Vulnerability Scan
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@6bc832ee85d316ab9aeccf71929026841bd0e1ee # v2.7.1
+    with:
+      scan-args: |-
+        -L
+        uv.lock
+      upload-sarif: false
+      fail-on-vuln: true
+
   deploy_prod:
     name: Deploy Bundle to Production
-    needs: validate_and_test
+    needs: [validate_and_test, osv_scan]
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     environment: production
     runs-on: ubuntu-latest

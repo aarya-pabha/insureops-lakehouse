@@ -1065,7 +1065,7 @@ def generate_all_samples(
     seed: int = 42,
 ) -> dict[str, list[Path]]:
     """Generate deterministic underwriting CSVs, PDFs, emails, and Markdown guidelines."""
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311  # deterministic synthetic sample fixture
     output_dir.mkdir(parents=True, exist_ok=True)
 
     initial_rows = _build_initial_policies(rng)

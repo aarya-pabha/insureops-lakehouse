@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Insurance Underwriting &amp; Claims Lakehouse | Architecture Hub</title>
+  <script>
+    (() => {
+      try {
+        const saved = localStorage.getItem("insureops-theme");
+        const preferred = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.setAttribute("data-theme", saved === "dark" || saved === "light" ? saved : preferred);
+      } catch (_e) {
+        /* ignore storage restrictions */
+      }
+    })();
+  </script>
+  <style>
+    :root, [data-theme="light"] {
+      --bg: #f4f5f7;
+      --grid-dot: #e2e7ec;
+      --surface: #ffffff;
+      --border: #e5e7eb;
+      --border-strong: #cbd5e1;
+      --text: #111827;
+      --muted: #5b6474;
+      --accent: #077f9c;
+      --frontend-stroke: #0891b2;
+      --frontend-fill: rgba(34, 211, 238, 0.15);
+      --backend-stroke: #059669;
+      --backend-fill: rgba(52, 211, 153, 0.18);
+      --database-stroke: #7c3aed;
+      --database-fill: rgba(167, 139, 250, 0.2);
+      --cloud-stroke: #d97706;
+      --cloud-fill: rgba(251, 191, 36, 0.18);
+    }
+    [data-theme="dark"] {
+      --bg: #020617;
+      --grid-dot: rgba(148, 163, 184, 0.16);
+      --surface: #0f172a;
+      --border: #1e293b;
+      --border-strong: #334155;
+      --text: #f8fafc;
+      --muted: #cbd5e1;
+      --accent: #22d3ee;
+      --frontend-stroke: #22d3ee;
+      --frontend-fill: rgba(8, 51, 68, 0.48);
+      --backend-stroke: #34d399;
+      --backend-fill: rgba(6, 78, 59, 0.48);
+      --database-stroke: #a78bfa;
+      --database-fill: rgba(76, 29, 149, 0.48);
+      --cloud-stroke: #fbbf24;
+      --cloud-fill: rgba(120, 53, 15, 0.42);
+    }
+    * { box-sizing: border-box; }
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg);
+      background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+      background-size: 20px 20px;
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .container { max-width: 1120px; margin: 0 auto; padding: 2.5rem 1.5rem 4rem; }
+    .top-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 1rem; }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .badge {
+      font-size: 0.76rem;
+      font-weight: 700;
+      padding: 0.24rem 0.65rem;
+      border-radius: 999px;
+      background: var(--frontend-fill);
+      color: var(--frontend-stroke);
+      border: 1px solid var(--frontend-stroke);
+    }
+    .badge.green { background: var(--backend-fill); color: var(--backend-stroke); border-color: var(--backend-stroke); }
+    .badge.violet { background: var(--database-fill); color: var(--database-stroke); border-color: var(--database-stroke); }
+    .theme-btn {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      padding: 0.35rem 0.85rem;
+      min-height: 40px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .theme-btn:hover { border-color: var(--accent); }
+    h1 { font-size: clamp(1.8rem, 3.2vw, 2.45rem); margin: 0.25rem 0 0.7rem; line-height: 1.2; }
+    .lead { color: var(--muted); max-width: 780px; font-size: 1.02rem; margin-bottom: 1.8rem; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1.2rem;
+      margin-bottom: 2.2rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-top-width: 3px;
+      border-radius: 10px;
+      padding: 1.4rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      text-decoration: none;
+      color: inherit;
+      transition: border-color 0.18s ease, transform 0.18s ease;
+    }
+    .card.c-cyan { border-top-color: var(--frontend-stroke); }
+    .card.c-green { border-top-color: var(--backend-stroke); }
+    .card.c-violet { border-top-color: var(--database-stroke); }
+    .card:hover { border-color: var(--accent); transform: translateY(-2px); }
+    .card h2 { margin: 0 0 0.5rem; font-size: 1.12rem; color: var(--text); }
+    .card p { margin: 0 0 1.15rem; color: var(--muted); font-size: 0.9rem; }
+    .cta { font-weight: 700; color: var(--accent); font-size: 0.88rem; }
+    .preview-box {
+      background: var(--surface);
+      border-radius: 10px;
+      padding: 1rem;
+      border: 1px solid var(--border-strong);
+      margin-bottom: 0.65rem;
+    }
+    .preview-box img { width: 100%; height: auto; display: block; border-radius: 6px; }
+    .preview-cap { color: var(--muted); font-size: 0.84rem; margin: 0 0 2rem; }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1rem;
+      margin: 1.5rem 0 0;
+    }
+    .metric {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 1rem 1.2rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .metric strong { display: block; font-size: 1.32rem; color: var(--accent); }
+    .metric span { font-size: 0.83rem; color: var(--muted); }
+    .gallery-title { font-size: 1.15rem; margin: 2.2rem 0 0.9rem; color: var(--text); }
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 1.1rem;
+    }
+    .shot-card {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 0.85rem;
+    }
+    .shot-card img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      margin-bottom: 0.65rem;
+    }
+    .shot-card strong { display: block; font-size: 0.92rem; color: var(--text); margin-bottom: 0.25rem; }
+    .shot-card p { margin: 0; font-size: 0.82rem; color: var(--muted); }
+    footer { margin-top: 2.5rem; color: var(--muted); font-size: 0.84rem; border-top: 1px solid var(--border-strong); padding-top: 1.1rem; }
+    .footer-link { color: var(--accent); font-weight: 600; text-decoration: none; }
+    .footer-link:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <div class="top-bar">
+      <div class="badge-row">
+        <span class="badge">Azure Databricks Lakehouse</span>
+        <span class="badge violet">Lakeflow SDP &amp; Unity Catalog ABAC</span>
+        <span class="badge green">$0/hr Static Demo + DuckDB-WASM</span>
+      </div>
+      <button id="theme-toggle" class="theme-btn" type="button">Theme: Light</button>
+    </div>
+
+    <h1>Insurance Underwriting &amp; Claims Lakehouse</h1>
+    <p class="lead">
+      End-to-end commercial underwriting platform unifying Lakeflow Spark Declarative Pipelines (SDP),
+      AI SQL PDF extraction with DECIMAL(12,2) claim reconciliation, open vs. closed LLM evaluation,
+      an On-Behalf-Of-User (OBO) Human-in-the-Loop (HITL) Databricks App workbench, and Unity Catalog
+      Attribute-Based Access Control (ABAC), Metric Views, and Genie Agents.
+    </p>
+
+    <section class="grid" aria-label="Interactive walkthroughs">
+      <a class="card c-cyan" href="./architecture/">
+        <div>
+          <h2>Interactive Architecture Map</h2>
+          <p>
+            Pan, zoom, trace upstream/downstream data lineage (press <code>R</code>), inspect
+            trust boundaries, and explore every component card.
+          </p>
+        </div>
+        <span class="cta">Open Interactive System Map &rarr;</span>
+      </a>
+      <a class="card c-green" href="./explorer/">
+        <div>
+          <h2>DuckDB-WASM SQL Explorer</h2>
+          <p>
+            Run live SQL in-browser over seeded Silver and Gold tables: verify the
+            <code>FULL OUTER JOIN</code> cancelled-policy fix, HITL override merge, EUR/USD KPIs, and ABAC filters.
+          </p>
+        </div>
+        <span class="cta">Launch In-Browser SQL Workbench &rarr;</span>
+      </a>
+      <a class="card c-violet" href="./story/">
+        <div>
+          <h2>Guided Story Walkthrough</h2>
+          <p>
+            Animated walkthrough following a submission from raw landing files through quarantine
+            reconciliation, PII-scrubbed RAG synthesis, HITL override, and BI reporting.
+          </p>
+        </div>
+        <span class="cta">Launch Story Mode &rarr;</span>
+      </a>
+    </section>
+
+    <div class="preview-box">
+      <a href="./architecture/">
+        <img id="topology-img" src="./assets/topology.svg" alt="End-to-end Azure Databricks Lakehouse topology diagram" width="1068" height="626" />
+      </a>
+    </div>
+    <p class="preview-cap">
+      End-to-end 5-stage system topology (<code>insureops_dev</code> catalog namespace in dev, <code>insureops</code> in prod).
+      Click the diagram to launch interactive route tracing.
+    </p>
+
+    <section class="metrics" aria-label="Key verified metrics">
+      <div class="metric">
+        <strong>15 / 15</strong>
+        <span>Curated golden structured extraction cases (Llama 3.3 70B &amp; Claude Haiku 5.5)</span>
+      </div>
+      <div class="metric">
+        <strong>0.9867 / 0.9733</strong>
+        <span>MLflow 3 GenAI Eval (Mosaic AI Vector Search vs. $0/hr Delta cosine, n=15)</span>
+      </div>
+      <div class="metric">
+        <strong>10 / 10</strong>
+        <span>AI/BI Genie Agent canonical SQL result parity suite</span>
+      </div>
+      <div class="metric">
+        <strong>$0 / hr</strong>
+        <span>Idle compute cost via ephemeral Mosaic AI Vector Search teardown &amp; stopped App</span>
+      </div>
+    </section>
+
+    <h2 class="gallery-title">Live Workbench &amp; Sandbox Captures</h2>
+    <section class="gallery-grid" aria-label="Live application screenshots">
+      <article class="shot-card">
+        <a href="./assets/hitl_workbench.png">
+          <img src="./assets/hitl_workbench.png" alt="Endorsement Folio Human-in-the-Loop workbench showing CLM-9004 reconciliation mismatch and Copilot bind refusal" width="1440" height="900" loading="lazy" />
+        </a>
+        <strong>Endorsement Folio HITL Workbench &amp; Copilot</strong>
+        <p>Quarantined claim <code>CLM-9004</code> ($5,000.00 mismatch) alongside a live $1,500,000 frontline bind-authority guardrail refusal and PII scrubbing.</p>
+      </article>
+      <article class="shot-card">
+        <a href="./assets/hitl_gold_book.png">
+          <img src="./assets/hitl_gold_book.png" alt="Gold Underwriting Policy Book showing cancelled policy POL-1011 run-off recovery and separate EUR and USD KPIs" width="1440" height="900" loading="lazy" />
+        </a>
+        <strong>Gold Underwriting Book (Cancelled-Policy Recovery)</strong>
+        <p>Preserves cancelled policy <code>POL-1011</code> (<code>&euro;10,000.00</code> run-off incurred) via <code>FULL OUTER JOIN</code> while keeping <code>EUR</code> and <code>USD</code> books isolated.</p>
+      </article>
+      <article class="shot-card">
+        <a href="./explorer/">
+          <img src="./assets/duckdb_sql_explorer.png" alt="DuckDB-WASM SQL Explorer running in browser over seeded Silver and Gold lakehouse tables" width="1440" height="900" loading="lazy" />
+        </a>
+        <strong>In-Browser DuckDB-WASM SQL Explorer ($0/hr)</strong>
+        <p>Interactive client-side SQL workbench matching the Archify palette across five architectural proof presets.</p>
+      </article>
+    </section>
+
+    <footer>
+      Repository: <a class="footer-link" href="https://github.com/aarya-pabha/insureops-lakehouse"><code>insureops-lakehouse</code></a> &middot;
+      <a class="footer-link" href="https://github.com/aarya-pabha/insureops-lakehouse/blob/main/docs/ARCHITECTURE_ADR.md">Architecture Decisions</a> &middot;
+      <a class="footer-link" href="./architecture/">System Map</a> &middot;
+      <a class="footer-link" href="./explorer/">SQL Explorer</a> &middot;
+      <a class="footer-link" href="./story/">Story Walkthrough</a>.
+      Served statically via GitHub Actions Pages with zero cloud credentials or backend runtime.
+    </footer>
+  </main>
+
+  <script>
+    const btn = document.getElementById("theme-toggle");
+    const topoImg = document.getElementById("topology-img");
+    function applyTheme(theme) {
+      document.documentElement.setAttribute("data-theme", theme);
+      btn.textContent = theme === "dark" ? "Theme: Dark" : "Theme: Light";
+      btn.setAttribute("aria-pressed", theme === "dark" ? "true" : "false");
+      topoImg.setAttribute("src", theme === "dark" ? "./assets/topology-dark.svg" : "./assets/topology.svg");
+    }
+    applyTheme(document.documentElement.getAttribute("data-theme") || "light");
+    btn.addEventListener("click", () => {
+      const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      try {
+        localStorage.setItem("insureops-theme", next);
+      } catch (_e) {
+        /* ignore storage restrictions */
+      }
+      applyTheme(next);
+    });
+  </script>
+</body>
+</html>

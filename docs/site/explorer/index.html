@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DuckDB-WASM SQL Explorer | Insurance Underwriting &amp; Claims Lakehouse</title>
+  <script>
+    (() => {
+      try {
+        const saved = localStorage.getItem("insureops-theme");
+        const preferred = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.setAttribute("data-theme", saved === "dark" || saved === "light" ? saved : preferred);
+      } catch (_e) {
+        /* ignore storage restrictions */
+      }
+    })();
+  </script>
+  <style>
+    :root, [data-theme="light"] {
+      --bg: #f4f5f7;
+      --grid-dot: #e2e7ec;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #e5e7eb;
+      --border-strong: #cbd5e1;
+      --text: #111827;
+      --muted: #5b6474;
+      --accent: #077f9c;
+      --btn-fg: #ffffff;
+      --shadow-sm: 0 1px 3px rgba(17, 24, 39, 0.06);
+      --frontend-stroke: #0891b2;
+      --frontend-fill: rgba(34, 211, 238, 0.15);
+      --backend-stroke: #059669;
+      --backend-fill: rgba(52, 211, 153, 0.18);
+      --database-stroke: #7c3aed;
+      --database-fill: rgba(167, 139, 250, 0.2);
+      --cloud-stroke: #d97706;
+      --cloud-fill: rgba(251, 191, 36, 0.18);
+      --security-stroke: #e11d48;
+      --security-fill: rgba(251, 113, 133, 0.15);
+      --code-bg: #f8fafc;
+      --code-text: #111827;
+    }
+    [data-theme="dark"] {
+      --bg: #020617;
+      --grid-dot: rgba(148, 163, 184, 0.16);
+      --surface: #0f172a;
+      --surface-alt: #0b1222;
+      --border: #1e293b;
+      --border-strong: #334155;
+      --text: #f8fafc;
+      --muted: #cbd5e1;
+      --accent: #22d3ee;
+      --btn-fg: #020617;
+      --shadow-sm: 0 2px 6px rgba(2, 6, 23, 0.45);
+      --frontend-stroke: #22d3ee;
+      --frontend-fill: rgba(8, 51, 68, 0.48);
+      --backend-stroke: #34d399;
+      --backend-fill: rgba(6, 78, 59, 0.48);
+      --database-stroke: #a78bfa;
+      --database-fill: rgba(76, 29, 149, 0.48);
+      --cloud-stroke: #fbbf24;
+      --cloud-fill: rgba(120, 53, 15, 0.42);
+      --security-stroke: #fb7185;
+      --security-fill: rgba(136, 19, 55, 0.42);
+      --code-bg: #020617;
+      --code-text: #e2e8f0;
+    }
+    * { box-sizing: border-box; }
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg);
+      background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+      background-size: 20px 20px;
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.75rem 1.5rem;
+      border-bottom: 1px solid var(--border-strong);
+      background: var(--surface);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .nav-links { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+    .nav-links a {
+      color: var(--muted);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.88rem;
+      min-height: 40px;
+      display: inline-flex;
+      align-items: center;
+      padding: 0 0.45rem;
+      border-radius: 6px;
+    }
+    .nav-links a.home { color: var(--accent); font-weight: 700; }
+    .nav-links a.active-tab {
+      color: var(--backend-stroke);
+      background: var(--backend-fill);
+      border: 1px solid var(--backend-stroke);
+      padding: 0.25rem 0.75rem;
+      border-radius: 999px;
+    }
+    .top-actions { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+    .status-pill {
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 0.3rem 0.75rem;
+      border-radius: 999px;
+      background: var(--backend-fill);
+      color: var(--backend-stroke);
+      border: 1px solid var(--backend-stroke);
+    }
+    .status-pill.fallback {
+      background: var(--cloud-fill);
+      color: var(--cloud-stroke);
+      border-color: var(--cloud-stroke);
+    }
+    .theme-btn, .secondary-btn {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 7px;
+      padding: 0.45rem 0.85rem;
+      min-height: 40px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .theme-btn { border-radius: 999px; }
+    .theme-btn:hover, .secondary-btn:hover { border-color: var(--accent); }
+    .layout {
+      max-width: 1260px;
+      margin: 0 auto;
+      padding: 1.5rem;
+      display: grid;
+      grid-template-columns: 320px minmax(0, 1fr);
+      gap: 1.25rem;
+    }
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 1.15rem;
+      box-shadow: var(--shadow-sm);
+    }
+    h1 { font-size: 1.4rem; margin: 0 0 0.35rem; color: var(--text); }
+    .sub { color: var(--muted); font-size: 0.87rem; margin: 0 0 1rem; }
+    .section-title {
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin: 0 0 0.65rem;
+      font-weight: 700;
+    }
+    .preset-list { display: flex; flex-direction: column; gap: 0.55rem; margin-bottom: 1.25rem; }
+    .preset-btn {
+      text-align: left;
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-left: 3px solid var(--database-stroke);
+      border-radius: 8px;
+      padding: 0.7rem 0.8rem;
+      min-height: 44px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .preset-btn:hover { border-color: var(--frontend-stroke); background: var(--frontend-fill); }
+    .preset-btn.active {
+      border-color: var(--backend-stroke);
+      border-left-width: 4px;
+      background: var(--backend-fill);
+    }
+    .preset-btn strong { display: block; font-size: 0.86rem; margin-bottom: 0.18rem; color: var(--text); }
+    .preset-btn span { display: block; font-size: 0.77rem; color: var(--muted); }
+    .schema-list { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.77rem; color: var(--muted); }
+    .schema-list div { padding: 0.32rem 0; border-bottom: 1px dashed var(--border); }
+    .schema-list b { color: var(--database-stroke); }
+    .editor-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin-bottom: 0.65rem;
+    }
+    .btn-group { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+    .run-btn {
+      background: var(--accent);
+      color: var(--btn-fg);
+      border: 0;
+      border-radius: 7px;
+      padding: 0.5rem 1rem;
+      min-height: 40px;
+      font-weight: 700;
+      font-size: 0.86rem;
+      cursor: pointer;
+    }
+    .run-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    textarea {
+      width: 100%;
+      min-height: 190px;
+      background: var(--code-bg);
+      color: var(--code-text);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 0.85rem;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 0.84rem;
+      line-height: 1.48;
+      resize: vertical;
+    }
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin: 0.7rem 0;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .error-box, .tip-box {
+      display: none;
+      border-radius: 8px;
+      padding: 0.75rem;
+      font-size: 0.84rem;
+      margin-bottom: 0.75rem;
+    }
+    .error-box {
+      background: var(--security-fill);
+      border: 1px solid var(--security-stroke);
+      color: var(--security-stroke);
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+    .tip-box {
+      background: var(--cloud-fill);
+      border: 1px solid var(--cloud-stroke);
+      color: var(--text);
+    }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.81rem; }
+    th, td { padding: 0.52rem 0.72rem; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    td { font-variant-numeric: tabular-nums; }
+    th { background: var(--surface-alt); color: var(--accent); font-weight: 700; border-bottom: 1px solid var(--border-strong); position: sticky; top: 0; }
+    tr:hover td { background: var(--frontend-fill); }
+    .note-box {
+      margin-top: 0.85rem;
+      padding: 0.75rem 0.9rem;
+      border-radius: 8px;
+      background: var(--frontend-fill);
+      border: 1px solid var(--frontend-stroke);
+      font-size: 0.84rem;
+      color: var(--text);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <nav class="nav-links" aria-label="Architecture navigation">
+      <a class="home" href="../index.html">&larr; Architecture Hub</a>
+      <a href="../architecture/index.html">System Map</a>
+      <a class="active-tab" href="./index.html" aria-current="page">DuckDB-WASM SQL Explorer ($0/hr)</a>
+      <a href="../story/index.html">Story Walkthrough</a>
+    </nav>
+    <div class="top-actions">
+      <span id="engine-status" class="status-pill" aria-live="polite">Initializing DuckDB-WASM ($0/hr compute)...</span>
+      <button id="theme-toggle" class="theme-btn" type="button">Theme: Light</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel">
+      <h1>Lakehouse SQL Sandbox</h1>
+      <p class="sub">
+        In-browser DuckDB-WASM sandbox seeded with <code>seed=42</code> Silver and Gold datasets matching <code>data/generate_samples.py</code>. Runs locally with zero cloud compute cost.
+      </p>
+
+      <div class="section-title">Architectural Proof Presets</div>
+      <div class="preset-list" id="preset-list"></div>
+
+      <div class="section-title">Seeded Local Tables &amp; Views</div>
+      <div class="schema-list">
+        <div><b>silver_policy_submissions</b> (9 active policies, Total Insured Value / TIV)</div>
+        <div><b>silver_policy_history</b> (SCD Type 2 incl. cancelled POL-1011)</div>
+        <div><b>silver_sov_assets</b> (Statement of Values, 18 locations / 10 policies)</div>
+        <div><b>silver_claims</b> (Loss-run claims CLM-9001..9010)</div>
+        <div><b>silver_claim_reviews</b> (Human-in-the-Loop / HITL MERGE ledger)</div>
+        <div><b>v_effective_claims</b> (Silver claims + HITL override view)</div>
+        <div><b>gold_underwriting_summary</b> (FULL OUTER JOIN summary)</div>
+        <div><b>v_uc_abac_eu_analyst</b> (Attribute-Based Access Control / ABAC sim view)</div>
+      </div>
+    </aside>
+
+    <section class="panel" aria-label="Interactive SQL editor and results">
+      <div class="editor-bar">
+        <strong id="active-title">1. Cancelled-Policy Recovery (FULL OUTER JOIN)</strong>
+        <div class="btn-group">
+          <button id="reset-btn" class="secondary-btn" type="button">Reset Preset</button>
+          <button id="run-btn" class="run-btn" type="button" disabled>Run SQL (Ctrl+Enter)</button>
+        </div>
+      </div>
+      <textarea id="sql-input" spellcheck="false" aria-label="SQL Query Editor"></textarea>
+      <div class="meta-row">
+        <span id="query-meta" aria-live="polite">Waiting for DuckDB engine...</span>
+        <span id="edit-hint">Edit any SQL query above and press Ctrl+Enter</span>
+      </div>
+      <div id="file-tip" class="tip-box" role="status"></div>
+      <div id="error-box" class="error-box" role="alert"></div>
+      <div class="table-wrap">
+        <table id="result-table">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div id="preset-note" class="note-box"></div>
+    </section>
+  </main>
+
+  <script type="module">
+    const themeBtn = document.getElementById("theme-toggle");
+    function syncThemeButton() {
+      const current = document.documentElement.getAttribute("data-theme") || "light";
+      themeBtn.textContent = current === "dark" ? "Theme: Dark" : "Theme: Light";
+      themeBtn.setAttribute("aria-pressed", current === "dark" ? "true" : "false");
+    }
+    syncThemeButton();
+    themeBtn.addEventListener("click", () => {
+      const root = document.documentElement;
+      const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      try {
+        localStorage.setItem("insureops-theme", next);
+      } catch (_e) {
+        /* ignore storage restrictions */
+      }
+      syncThemeButton();
+    });
+
+    const SEED_SQL = `
+      CREATE TABLE silver_policy_submissions (
+        policy_id VARCHAR, insured_name VARCHAR, region VARCHAR, policy_year INTEGER,
+        coverage_line VARCHAR, written_premium DECIMAL(12,2), tiv_amount DECIMAL(12,2),
+        limit_amount DECIMAL(12,2), currency VARCHAR, broker_email VARCHAR, insured_ssn VARCHAR
+      );
+      INSERT INTO silver_policy_submissions VALUES
+        ('POL-1001', 'Müller Logistik GmbH', 'EU-DE', 2026, 'Commercial Property', 125000.50, 12000000.00, 2500000.00, 'USD', 'klara.weber@nordic-broker.de', '***-**-4812'),
+        ('POL-1002', 'Société Générale de Fret', 'EU-FR', 2025, 'Commercial Property', 104500.00, 5000000.00, 1000000.00, 'EUR', 'luc.moreau@seine-risk.fr', '***-**-7721'),
+        ('POL-1003', 'Van Dijk Maritime BV', 'EU-NL', 2025, 'Cyber Liability', 125.50, 1500000.00, 500000.00, 'EUR', 'pieter.devries@harbor-nl.eu', '***-**-1194'),
+        ('POL-1004', 'Hudson Freight & Cold Storage LLC', 'US-NY', 2026, 'Commercial General Liability', 84250.00, 3000000.00, 900000.00, 'USD', 'rgreen@liberty-brokers.com', '***-**-3309'),
+        ('POL-1005', 'Lone Star Energy Terminals Inc.', 'US-TX', 2026, 'Commercial Property', 65400.00, 4500000.00, 850000.00, 'USD', 'tcole@gulfcoast-uw.com', '***-**-6102'),
+        ('POL-1006', 'Rheinische Präzision AG', 'EU-DE', 2025, 'Commercial General Liability', 45000.00, 2200000.00, 750000.00, 'EUR', 't.becker@rhein-brokers.de', '***-**-9045'),
+        ('POL-1007', 'Empire Manufacturing Corp.', 'US-NY', 2024, 'Workers Compensation', 41200.00, 1800000.00, 650000.00, 'USD', 'habbott@metro-coverage.com', '***-**-2518'),
+        ('POL-1008', 'Systèmes Réseaux Lyon SAS', 'EU-FR', 2024, 'Cyber Liability', 58000.00, 2500000.00, 800000.00, 'EUR', 'claurent@rhone-assur.fr', '***-**-8473'),
+        ('POL-1010', 'Kroon Warehousing Utrecht NV', 'EU-NL', 2026, 'Commercial Property', 72000.00, 3400000.00, 900000.00, 'EUR', 's.bakker@benelux-uw.nl', '***-**-5190');
+
+      CREATE TABLE silver_policy_history (
+        policy_id VARCHAR, region VARCHAR, policy_year INTEGER, coverage_line VARCHAR,
+        currency VARCHAR, __START_AT TIMESTAMP, __END_AT TIMESTAMP
+      );
+      INSERT INTO silver_policy_history VALUES
+        ('POL-1011', 'EU-DE', 2024, 'Commercial Property', 'EUR', TIMESTAMP '2026-10-01 10:10:00', TIMESTAMP '2026-10-16 09:00:00'),
+        ('POL-1002', 'EU-FR', 2025, 'Commercial Property', 'EUR', TIMESTAMP '2026-10-01 10:01:00', TIMESTAMP '2026-10-15 09:00:00'),
+        ('POL-1002', 'EU-FR', 2025, 'Commercial Property', 'EUR', TIMESTAMP '2026-10-15 09:00:00', NULL);
+
+      CREATE TABLE silver_sov_assets (policy_id VARCHAR, sov_total_insured DECIMAL(12,2));
+      INSERT INTO silver_sov_assets VALUES
+        ('POL-1001', 12000000.00), ('POL-1002', 4250000.00), ('POL-1003', 1500000.00),
+        ('POL-1004', 3000000.00), ('POL-1005', 4500000.00), ('POL-1006', 2200000.00),
+        ('POL-1007', 1800000.00), ('POL-1008', 2500000.00), ('POL-1009', 1600000.00),
+        ('POL-1010', 3400000.00);
+
+      CREATE TABLE silver_claims (
+        claim_id VARCHAR, policy_id VARCHAR, region VARCHAR, claim_date DATE,
+        paid_amount DECIMAL(12,2), reserve_amount DECIMAL(12,2), incurred_amount DECIMAL(12,2),
+        validation_status VARCHAR, quarantine_reason VARCHAR, min_confidence DOUBLE,
+        loss_description VARCHAR, source_extracted_at TIMESTAMP
+      );
+      INSERT INTO silver_claims VALUES
+        ('CLM-9001', 'POL-1004', 'US-NY', DATE '2026-02-14', 12000.00, 8000.00, 20000.00, 'VALID', NULL, 0.96, 'Slip and fall claim at Queens warehouse dock', TIMESTAMP '2026-10-18 10:00:00'),
+        ('CLM-9002', 'POL-1004', 'US-NY', DATE '2026-03-08', 8500.00, 0.00, 8500.00, 'VALID', NULL, 0.97, 'Closed loading bay equipment collision (no ongoing reserve)', TIMESTAMP '2026-10-18 10:00:00'),
+        ('CLM-9003', 'POL-1001', 'EU-DE', DATE '2026-04-19', 25000.00, 15000.00, 40000.00, 'QUARANTINED', 'LOW_EXTRACTION_CONFIDENCE', 0.00, 'Roof storm water intrusion at Munich hub', TIMESTAMP '2026-10-18 10:00:00'),
+        ('CLM-9004', 'POL-1002', 'EU-FR', DATE '2026-05-22', 15000.00, 10000.00, 30000.00, 'QUARANTINED', 'MATH_RECONCILIATION_MISMATCH', 0.91, 'Forklift fire damage; reported incurred includes unallocated fee', TIMESTAMP '2026-10-18 10:00:00'),
+        ('CLM-9005', 'POL-1005', 'US-TX', DATE '2026-07-11', 4200.50, 1799.50, 6000.00, 'VALID', NULL, 0.95, 'Electrical surge damage to Houston terminal switchboard', TIMESTAMP '2026-10-18 10:00:00'),
+        ('CLM-9006', 'POL-1006', 'EU-DE', DATE '2026-08-03', 10000.00, 2500.00, 12500.00, 'VALID', NULL, 0.94, 'Third-party property liability at Frankfurt depot', TIMESTAMP '2026-10-18 10:00:00'),
+        ('CLM-9007', 'POL-1008', 'EU-FR', DATE '2026-09-09', 0.00, 0.00, 0.00, 'VALID', NULL, 0.93, 'Incident-only phishing alert notification (zero dollar loss)', TIMESTAMP '2026-10-18 10:00:00'),
+        ('CLM-9008', 'POL-1011', 'EU-DE', DATE '2026-10-04', 7500.00, 2500.00, 10000.00, 'VALID', NULL, 0.92, 'Cold-chain excursion prior to mid-term cancellation', TIMESTAMP '2026-10-18 10:00:00'),
+        ('CLM-9009', 'POL-1007', 'US-NY', DATE '2026-10-10', -500.00, 2000.00, 1500.00, 'QUARANTINED', 'NEGATIVE_AMOUNT', 0.96, 'Erroneous salvage credit entered as negative paid amount', TIMESTAMP '2026-10-18 10:00:00'),
+        ('CLM-9010', 'POL-9999', 'UNKNOWN', DATE '2026-10-12', 3200.00, 1800.00, 5000.00, 'QUARANTINED', 'UNKNOWN_POLICY_ID', 0.95, 'Unmatched policy identifier pending binder verification', TIMESTAMP '2026-10-18 10:00:00');
+
+      CREATE TABLE silver_claim_reviews (
+        review_id VARCHAR, claim_id VARCHAR, decision VARCHAR,
+        override_paid DECIMAL(12,2), override_reserve DECIMAL(12,2), override_incurred DECIMAL(12,2),
+        reviewer_principal VARCHAR, rationale VARCHAR, reviewed_at TIMESTAMP
+      );
+      INSERT INTO silver_claim_reviews VALUES
+        ('rev_demo_clm9004', 'CLM-9004', 'OVERRIDE_VALUES', 10000.00, 5000.00, 15000.00, 'underwriter_eu@example.com', 'Verified adjuster ledger: removed unallocated 5000 EUR TPA fee.', TIMESTAMP '2026-11-22 14:10:00');
+
+      CREATE OR REPLACE VIEW v_effective_claims AS
+      WITH latest_reviews AS (
+        SELECT * FROM silver_claim_reviews
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY claim_id ORDER BY reviewed_at DESC, review_id DESC) = 1
+      )
+      SELECT
+        c.claim_id, c.policy_id, c.region, c.claim_date,
+        c.paid_amount, c.reserve_amount, c.incurred_amount,
+        CASE WHEN r.decision = 'OVERRIDE_VALUES' THEN r.override_paid ELSE c.paid_amount END AS effective_paid_amount,
+        CASE WHEN r.decision = 'OVERRIDE_VALUES' THEN r.override_reserve ELSE c.reserve_amount END AS effective_reserve_amount,
+        CASE WHEN r.decision = 'OVERRIDE_VALUES' THEN r.override_incurred ELSE c.incurred_amount END AS effective_incurred_amount,
+        c.validation_status,
+        CASE r.decision WHEN 'APPROVE' THEN 'APPROVED' WHEN 'REJECT' THEN 'REJECTED' WHEN 'OVERRIDE_VALUES' THEN 'OVERRIDDEN' ELSE c.validation_status END AS effective_status,
+        c.quarantine_reason, r.review_decision_tag, r.review_id, r.decision AS review_decision, r.reviewer_principal, r.rationale AS review_rationale, r.reviewed_at
+      FROM (SELECT * FROM silver_claims) c
+      LEFT JOIN (SELECT *, decision AS review_decision_tag FROM latest_reviews) r
+        ON c.claim_id = r.claim_id AND r.reviewed_at >= c.source_extracted_at;
+
+      CREATE TABLE gold_underwriting_summary AS
+      WITH policy_claims_agg AS (
+        SELECT policy_id, CAST(COALESCE(SUM(effective_incurred_amount), 0) AS DECIMAL(12,2)) AS total_incurred, COUNT(*) AS claim_count, MIN(claim_date) AS first_claim_date
+        FROM v_effective_claims
+        WHERE effective_status IN ('VALID', 'APPROVED', 'OVERRIDDEN') AND policy_id IS NOT NULL
+        GROUP BY policy_id
+      ),
+      historical_policy_meta AS (
+        SELECT policy_id, region, policy_year, coverage_line, currency
+        FROM silver_policy_history
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY policy_id ORDER BY __START_AT DESC NULLS LAST) = 1
+      )
+      SELECT
+        COALESCE(p.policy_id, c.policy_id) AS policy_id,
+        COALESCE(p.region, h.region, 'UNKNOWN') AS region,
+        COALESCE(p.policy_year, h.policy_year, YEAR(c.first_claim_date), 0) AS policy_year,
+        COALESCE(p.coverage_line, h.coverage_line, 'UNKNOWN') AS coverage_line,
+        COALESCE(p.currency, h.currency, 'USD') AS currency,
+        CAST(COALESCE(p.written_premium, 0) AS DECIMAL(12,2)) AS written_premium,
+        CAST(COALESCE(p.tiv_amount, 0) AS DECIMAL(12,2)) AS tiv_amount,
+        CAST(COALESCE(s.sov_total_insured, 0) AS DECIMAL(12,2)) AS sov_total_insured,
+        CAST(COALESCE(c.total_incurred, 0) AS DECIMAL(12,2)) AS total_incurred,
+        CAST(COALESCE(c.claim_count, 0) AS BIGINT) AS claim_count,
+        CASE WHEN p.policy_id IS NOT NULL THEN 'ACTIVE' WHEN h.policy_id IS NOT NULL THEN 'CANCELLED' ELSE 'ORPHAN_CLAIM' END AS policy_status
+      FROM silver_policy_submissions p
+      FULL OUTER JOIN policy_claims_agg c ON p.policy_id = c.policy_id
+      LEFT JOIN historical_policy_meta h ON p.policy_id IS NULL AND c.policy_id = h.policy_id
+      LEFT JOIN silver_sov_assets s ON COALESCE(p.policy_id, c.policy_id) = s.policy_id;
+
+      CREATE OR REPLACE VIEW v_uc_abac_eu_analyst AS
+      SELECT
+        policy_id,
+        insured_name,
+        region,
+        '***REDACTED***' AS broker_email_masked,
+        '***REDACTED***' AS insured_ssn_masked,
+        written_premium,
+        currency
+      FROM silver_policy_submissions
+      WHERE region LIKE 'EU-%';
+    `;
+
+    const PRESETS = [
+      {
+        id: "full_outer",
+        title: "1. Cancelled-Policy Recovery (FULL OUTER JOIN)",
+        subtitle: "Proves POL-1011 (10,000 EUR CLM-9008) stays visible vs. naive LEFT JOIN.",
+        note: "POL-1011 was deleted via Auto CDC on 2026-10-16, removing it from silver_policy_submissions. Naive LEFT JOIN silently drops CLM-9008 (10,000 EUR). FULL OUTER JOIN + historical_policy_meta preserves CANCELLED status, policy_year=2024, and EUR currency cleanly.",
+        sql: `SELECT
+  policy_id,
+  policy_status,
+  region,
+  policy_year,
+  currency,
+  written_premium,
+  total_incurred,
+  claim_count
+FROM gold_underwriting_summary
+ORDER BY CASE WHEN policy_status = 'CANCELLED' THEN 0 ELSE 1 END, total_incurred DESC, policy_id;`,
+        fallbackRows: [
+          { policy_id: "POL-1011", policy_status: "CANCELLED", region: "EU-DE", policy_year: 2024, currency: "EUR", written_premium: "0.00", total_incurred: "10000.00", claim_count: 1 },
+          { policy_id: "POL-1004", policy_status: "ACTIVE", region: "US-NY", policy_year: 2026, currency: "USD", written_premium: "84250.00", total_incurred: "28500.00", claim_count: 2 },
+          { policy_id: "POL-1002", policy_status: "ACTIVE", region: "EU-FR", policy_year: 2025, currency: "EUR", written_premium: "104500.00", total_incurred: "15000.00", claim_count: 1 },
+          { policy_id: "POL-1006", policy_status: "ACTIVE", region: "EU-DE", policy_year: 2025, currency: "EUR", written_premium: "45000.00", total_incurred: "12500.00", claim_count: 1 },
+          { policy_id: "POL-1005", policy_status: "ACTIVE", region: "US-TX", policy_year: 2026, currency: "USD", written_premium: "65400.00", total_incurred: "6000.00", claim_count: 1 },
+          { policy_id: "POL-1001", policy_status: "ACTIVE", region: "EU-DE", policy_year: 2026, currency: "USD", written_premium: "125000.50", total_incurred: "0.00", claim_count: 0 },
+          { policy_id: "POL-1003", policy_status: "ACTIVE", region: "EU-NL", policy_year: 2025, currency: "EUR", written_premium: "125.50", total_incurred: "0.00", claim_count: 0 },
+          { policy_id: "POL-1007", policy_status: "ACTIVE", region: "US-NY", policy_year: 2024, currency: "USD", written_premium: "41200.00", total_incurred: "0.00", claim_count: 0 },
+          { policy_id: "POL-1008", policy_status: "ACTIVE", region: "EU-FR", policy_year: 2024, currency: "EUR", written_premium: "58000.00", total_incurred: "0.00", claim_count: 1 },
+          { policy_id: "POL-1010", policy_status: "ACTIVE", region: "EU-NL", policy_year: 2026, currency: "EUR", written_premium: "72000.00", total_incurred: "0.00", claim_count: 0 },
+        ],
+      },
+      {
+        id: "hitl_override",
+        title: "2. Single-Writer HITL Override (CLM-9004)",
+        subtitle: "silver_claims (QUARANTINED) + silver_claim_reviews -> v_effective_claims.",
+        note: "Batch reconciliation writes exclusively to silver_claims while human reviewers append via conditional MERGE to silver_claim_reviews (preventing concurrent Delta write collisions). Notice ISO-formatted claim_date and reviewed_at.",
+        sql: `SELECT
+  claim_id,
+  policy_id,
+  claim_date,
+  validation_status AS raw_status,
+  incurred_amount AS raw_incurred,
+  effective_status,
+  effective_incurred_amount,
+  reviewed_at,
+  review_rationale
+FROM v_effective_claims
+WHERE review_decision IS NOT NULL
+   OR validation_status = 'QUARANTINED'
+ORDER BY claim_id;`,
+        fallbackRows: [
+          { claim_id: "CLM-9003", policy_id: "POL-1001", claim_date: "2026-04-19", raw_status: "QUARANTINED", raw_incurred: "40000.00", effective_status: "QUARANTINED", effective_incurred_amount: "40000.00", reviewed_at: null, review_rationale: null },
+          { claim_id: "CLM-9004", policy_id: "POL-1002", claim_date: "2026-05-22", raw_status: "QUARANTINED", raw_incurred: "30000.00", effective_status: "OVERRIDDEN", effective_incurred_amount: "15000.00", reviewed_at: "2026-11-22 14:10:00", review_rationale: "Verified adjuster ledger: removed unallocated 5000 EUR TPA fee." },
+          { claim_id: "CLM-9009", policy_id: "POL-1007", claim_date: "2026-10-10", raw_status: "QUARANTINED", raw_incurred: "1500.00", effective_status: "QUARANTINED", effective_incurred_amount: "1500.00", reviewed_at: null, review_rationale: null },
+          { claim_id: "CLM-9010", policy_id: "POL-9999", claim_date: "2026-10-12", raw_status: "QUARANTINED", raw_incurred: "5000.00", effective_status: "QUARANTINED", effective_incurred_amount: "5000.00", reviewed_at: null, review_rationale: null },
+        ],
+      },
+      {
+        id: "decimal_audit",
+        title: "3. DECIMAL(12,2) Reconciliation Audit",
+        subtitle: "Inspect paid + reserve - incurred variance across all 10 claims.",
+        note: "CLM-9003 fails extraction confidence (0.00 < 0.85), CLM-9004 fails math reconciliation (variance = 5000.00), CLM-9009 fails negative paid check, and CLM-9010 fails policy FK integrity.",
+        sql: `SELECT
+  claim_id,
+  policy_id,
+  paid_amount,
+  reserve_amount,
+  incurred_amount,
+  incurred_amount - (paid_amount + reserve_amount) AS math_variance,
+  min_confidence,
+  validation_status,
+  quarantine_reason
+FROM silver_claims
+ORDER BY claim_id;`,
+        fallbackRows: [
+          { claim_id: "CLM-9001", policy_id: "POL-1004", paid_amount: "12000.00", reserve_amount: "8000.00", incurred_amount: "20000.00", math_variance: "0.00", min_confidence: 0.96, validation_status: "VALID", quarantine_reason: null },
+          { claim_id: "CLM-9002", policy_id: "POL-1004", paid_amount: "8500.00", reserve_amount: "0.00", incurred_amount: "8500.00", math_variance: "0.00", min_confidence: 0.97, validation_status: "VALID", quarantine_reason: null },
+          { claim_id: "CLM-9003", policy_id: "POL-1001", paid_amount: "25000.00", reserve_amount: "15000.00", incurred_amount: "40000.00", math_variance: "0.00", min_confidence: 0.0, validation_status: "QUARANTINED", quarantine_reason: "LOW_EXTRACTION_CONFIDENCE" },
+          { claim_id: "CLM-9004", policy_id: "POL-1002", paid_amount: "15000.00", reserve_amount: "10000.00", incurred_amount: "30000.00", math_variance: "5000.00", min_confidence: 0.91, validation_status: "QUARANTINED", quarantine_reason: "MATH_RECONCILIATION_MISMATCH" },
+          { claim_id: "CLM-9005", policy_id: "POL-1005", paid_amount: "4200.50", reserve_amount: "1799.50", incurred_amount: "6000.00", math_variance: "0.00", min_confidence: 0.95, validation_status: "VALID", quarantine_reason: null },
+          { claim_id: "CLM-9006", policy_id: "POL-1006", paid_amount: "10000.00", reserve_amount: "2500.00", incurred_amount: "12500.00", math_variance: "0.00", min_confidence: 0.94, validation_status: "VALID", quarantine_reason: null },
+          { claim_id: "CLM-9007", policy_id: "POL-1008", paid_amount: "0.00", reserve_amount: "0.00", incurred_amount: "0.00", math_variance: "0.00", min_confidence: 0.93, validation_status: "VALID", quarantine_reason: null },
+          { claim_id: "CLM-9008", policy_id: "POL-1011", paid_amount: "7500.00", reserve_amount: "2500.00", incurred_amount: "10000.00", math_variance: "0.00", min_confidence: 0.92, validation_status: "VALID", quarantine_reason: null },
+          { claim_id: "CLM-9009", policy_id: "POL-1007", paid_amount: "-500.00", reserve_amount: "2000.00", incurred_amount: "1500.00", math_variance: "0.00", min_confidence: 0.96, validation_status: "QUARANTINED", quarantine_reason: "NEGATIVE_AMOUNT" },
+          { claim_id: "CLM-9010", policy_id: "POL-9999", paid_amount: "3200.00", reserve_amount: "1800.00", incurred_amount: "5000.00", math_variance: "0.00", min_confidence: 0.95, validation_status: "QUARANTINED", quarantine_reason: "UNKNOWN_POLICY_ID" },
+        ],
+      },
+      {
+        id: "currency_kpis",
+        title: "4. Multi-Currency Loss Ratio (EUR vs. USD)",
+        subtitle: "Proves EU-DE holds BOTH EUR and USD policies (never mix currencies).",
+        note: "Mirrors mv_underwriting_kpis (YAML 1.1) grouping strictly by currency and region. Notice EU-DE appears in both EUR (POL-1006, POL-1011) and USD (POL-1001), proving why region-only aggregation corrupts monetary totals.",
+        sql: `SELECT
+  currency,
+  region,
+  COUNT(*) AS policies,
+  SUM(written_premium) AS total_written_premium,
+  SUM(total_incurred) AS total_incurred_loss,
+  ROUND(SUM(total_incurred) / NULLIF(SUM(written_premium), 0), 4) AS portfolio_loss_ratio
+FROM gold_underwriting_summary
+GROUP BY currency, region
+ORDER BY currency, total_incurred_loss DESC, region;`,
+        fallbackRows: [
+          { currency: "EUR", region: "EU-DE", policies: 2, total_written_premium: "45000.00", total_incurred_loss: "22500.00", portfolio_loss_ratio: 0.5 },
+          { currency: "EUR", region: "EU-FR", policies: 2, total_written_premium: "162500.00", total_incurred_loss: "15000.00", portfolio_loss_ratio: 0.0923 },
+          { currency: "EUR", region: "EU-NL", policies: 2, total_written_premium: "72125.50", total_incurred_loss: "0.00", portfolio_loss_ratio: 0 },
+          { currency: "USD", region: "US-NY", policies: 2, total_written_premium: "125450.00", total_incurred_loss: "28500.00", portfolio_loss_ratio: 0.2272 },
+          { currency: "USD", region: "US-TX", policies: 1, total_written_premium: "65400.00", total_incurred_loss: "6000.00", portfolio_loss_ratio: 0.0917 },
+          { currency: "USD", region: "EU-DE", policies: 1, total_written_premium: "125000.50", total_incurred_loss: "0.00", portfolio_loss_ratio: 0 },
+        ],
+      },
+      {
+        id: "uc_abac",
+        title: "5. Unity Catalog ABAC Simulation (EU Analyst)",
+        subtitle: "Queries v_uc_abac_eu_analyst (mask_pii + fail-closed EU-% row filter).",
+        note: "Matches src/setup/sql/02_uc_abac_governance.sql: non-admin callers query through Unity Catalog masking and row-filter policies to see '***REDACTED***' on PII columns and fail-closed LIKE 'EU-%' row filtering across all 6 active EU policies.",
+        sql: `SELECT
+  policy_id,
+  insured_name,
+  region,
+  broker_email_masked,
+  insured_ssn_masked,
+  written_premium,
+  currency
+FROM v_uc_abac_eu_analyst
+ORDER BY policy_id;`,
+        fallbackRows: [
+          { policy_id: "POL-1001", insured_name: "Müller Logistik GmbH", region: "EU-DE", broker_email_masked: "***REDACTED***", insured_ssn_masked: "***REDACTED***", written_premium: "125000.50", currency: "USD" },
+          { policy_id: "POL-1002", insured_name: "Société Générale de Fret", region: "EU-FR", broker_email_masked: "***REDACTED***", insured_ssn_masked: "***REDACTED***", written_premium: "104500.00", currency: "EUR" },
+          { policy_id: "POL-1003", insured_name: "Van Dijk Maritime BV", region: "EU-NL", broker_email_masked: "***REDACTED***", insured_ssn_masked: "***REDACTED***", written_premium: "125.50", currency: "EUR" },
+          { policy_id: "POL-1006", insured_name: "Rheinische Präzision AG", region: "EU-DE", broker_email_masked: "***REDACTED***", insured_ssn_masked: "***REDACTED***", written_premium: "45000.00", currency: "EUR" },
+          { policy_id: "POL-1008", insured_name: "Systèmes Réseaux Lyon SAS", region: "EU-FR", broker_email_masked: "***REDACTED***", insured_ssn_masked: "***REDACTED***", written_premium: "58000.00", currency: "EUR" },
+          { policy_id: "POL-1010", insured_name: "Kroon Warehousing Utrecht NV", region: "EU-NL", broker_email_masked: "***REDACTED***", insured_ssn_masked: "***REDACTED***", written_premium: "72000.00", currency: "EUR" },
+        ],
+      },
+    ];
+
+    const statusEl = document.getElementById("engine-status");
+    const presetListEl = document.getElementById("preset-list");
+    const sqlInputEl = document.getElementById("sql-input");
+    const editHintEl = document.getElementById("edit-hint");
+    const activeTitleEl = document.getElementById("active-title");
+    const noteEl = document.getElementById("preset-note");
+    const metaEl = document.getElementById("query-meta");
+    const errEl = document.getElementById("error-box");
+    const fileTipEl = document.getElementById("file-tip");
+    const runBtn = document.getElementById("run-btn");
+    const resetBtn = document.getElementById("reset-btn");
+    const tableHead = document.querySelector("#result-table thead");
+    const tableBody = document.querySelector("#result-table tbody");
+
+    let worker = null;
+    let db = null;
+    let conn = null;
+    let activePreset = PRESETS[0];
+
+    function formatDecimal(rawVal, scale) {
+      const s = typeof rawVal === "bigint" ? rawVal.toString() : String(rawVal).trim();
+      if (/^-?\d+$/.test(s)) {
+        const neg = s.startsWith("-");
+        const digits = (neg ? s.slice(1) : s).padStart(scale + 1, "0");
+        return (neg ? "-" : "") + digits.slice(0, -scale) + "." + digits.slice(-scale);
+      }
+      const n = Number(s);
+      return Number.isFinite(n) ? n.toFixed(scale) : s;
+    }
+
+    function formatCellValue(rawVal, field) {
+      if (rawVal === null || rawVal === undefined) return "NULL";
+      const typeStr = field && field.type ? String(field.type) : "";
+      const scale = field && field.type && typeof field.type.scale === "number" ? field.type.scale : null;
+
+      if (scale !== null && scale > 0) {
+        return formatDecimal(rawVal, scale);
+      }
+      if (/^Date/i.test(typeStr)) {
+        if (rawVal instanceof Date) return rawVal.toISOString().slice(0, 10);
+        const num = Number(rawVal);
+        if (Number.isFinite(num)) {
+          const ms = /DateDay|Date32/i.test(typeStr) && Math.abs(num) < 1000000 ? num * 86400000 : num;
+          return new Date(ms).toISOString().slice(0, 10);
+        }
+      }
+      if (/^Timestamp/i.test(typeStr)) {
+        if (rawVal instanceof Date) return rawVal.toISOString().replace("T", " ").slice(0, 19);
+        const num = Number(rawVal);
+        if (Number.isFinite(num)) {
+          // Arrow JS Timestamp vectors return epoch milliseconds in toJSON(); scale only if raw us/ns/s units slip through
+          let ms = num;
+          if (Math.abs(num) > 1e16) ms = Math.trunc(num / 1e6);
+          else if (Math.abs(num) > 1e14) ms = Math.trunc(num / 1e3);
+          else if (Math.abs(num) < 1e11) ms = num * 1000;
+          return new Date(ms).toISOString().replace("T", " ").slice(0, 19);
+        }
+      }
+      return rawVal;
+    }
+
+    function renderRows(columns, rows, elapsedMs, engineLabel) {
+      tableHead.replaceChildren();
+      tableBody.replaceChildren();
+      errEl.style.display = "none";
+      const trHead = document.createElement("tr");
+      columns.forEach((col) => {
+        const th = document.createElement("th");
+        th.textContent = col;
+        trHead.appendChild(th);
+      });
+      tableHead.appendChild(trHead);
+      rows.forEach((row) => {
+        const tr = document.createElement("tr");
+        columns.forEach((col) => {
+          const td = document.createElement("td");
+          const val = row[col];
+          td.textContent = val === null || val === undefined ? "NULL" : String(val);
+          tr.appendChild(td);
+        });
+        tableBody.appendChild(tr);
+      });
+      metaEl.textContent = `${rows.length} rows returned in ${elapsedMs} ms (${engineLabel})`;
+    }
+
+    async function runQuery() {
+      const query = sqlInputEl.value.trim();
+      if (!query) return;
+      const t0 = performance.now();
+      if (conn) {
+        try {
+          const result = await conn.query(query);
+          const fields = result.schema.fields;
+          const cols = fields.map((f) => f.name);
+          const rows = result.toArray().map((r) => {
+            const raw = r.toJSON();
+            const out = {};
+            fields.forEach((f) => {
+              out[f.name] = formatCellValue(raw[f.name], f);
+            });
+            return out;
+          });
+          renderRows(cols, rows, (performance.now() - t0).toFixed(1), "DuckDB-WASM");
+        } catch (err) {
+          errEl.textContent = String(err.message || err);
+          errEl.style.display = "block";
+          metaEl.textContent = "SQL execution error";
+        }
+      } else {
+        const rows = activePreset.fallbackRows || [];
+        const cols = rows.length ? Object.keys(rows[0]) : [];
+        renderRows(cols, rows, (performance.now() - t0).toFixed(1), "Preset Fallback Snapshot");
+      }
+    }
+
+    function selectPreset(preset, btnEl) {
+      activePreset = preset;
+      document.querySelectorAll(".preset-btn").forEach((b) => {
+        b.classList.remove("active");
+        b.setAttribute("aria-pressed", "false");
+      });
+      btnEl.classList.add("active");
+      btnEl.setAttribute("aria-pressed", "true");
+      activeTitleEl.textContent = preset.title;
+      sqlInputEl.value = preset.sql;
+      noteEl.textContent = preset.note;
+      runQuery();
+    }
+
+    PRESETS.forEach((preset, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "preset-btn" + (idx === 0 ? " active" : "");
+      btn.setAttribute("aria-pressed", idx === 0 ? "true" : "false");
+      const titleStrong = document.createElement("strong");
+      titleStrong.textContent = preset.title;
+      const subSpan = document.createElement("span");
+      subSpan.textContent = preset.subtitle;
+      btn.appendChild(titleStrong);
+      btn.appendChild(subSpan);
+      btn.addEventListener("click", () => selectPreset(preset, btn));
+      presetListEl.appendChild(btn);
+    });
+
+    activeTitleEl.textContent = PRESETS[0].title;
+    sqlInputEl.value = PRESETS[0].sql;
+    noteEl.textContent = PRESETS[0].note;
+
+    runBtn.addEventListener("click", runQuery);
+    resetBtn.addEventListener("click", () => {
+      sqlInputEl.value = activePreset.sql;
+      runQuery();
+    });
+    sqlInputEl.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        runQuery();
+      }
+    });
+
+    async function cleanupDuckDb() {
+      try {
+        if (conn) await conn.close();
+        if (db) await db.terminate();
+        if (worker) worker.terminate();
+      } catch (_e) {
+        /* ignore unload cleanup errors */
+      }
+    }
+    window.addEventListener("pagehide", cleanupDuckDb);
+
+    try {
+      const duckdb = await import("https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.29.0/+esm");
+      const bundles = duckdb.getJsDelivrBundles();
+      const bundle = await duckdb.selectBundle(bundles);
+      const workerUrl = URL.createObjectURL(
+        new Blob([`importScripts("${bundle.mainWorker}");`], { type: "text/javascript" })
+      );
+      worker = new Worker(workerUrl);
+      const logger = new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING);
+      db = new duckdb.AsyncDuckDB(logger, worker);
+      await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
+      URL.revokeObjectURL(workerUrl);
+      await db.open({ path: ":memory:" });
+      conn = await db.connect();
+      await conn.query(SEED_SQL);
+      statusEl.textContent = "DuckDB-WASM Ready ($0/hr local browser compute)";
+      runBtn.disabled = false;
+      await runQuery();
+    } catch (_err) {
+      statusEl.textContent = "Offline Snapshot Mode (WASM blocked or offline)";
+      statusEl.classList.add("fallback");
+      sqlInputEl.readOnly = true;
+      editHintEl.textContent = "Read-only offline snapshot (live SQL disabled in offline mode)";
+      if (window.location.protocol === "file:") {
+        fileTipEl.textContent = "Opened via file:/// (browsers block WASM Workers on file://). Run: python -m http.server 8782 --directory docs/site and open http://127.0.0.1:8782/explorer/";
+        fileTipEl.style.display = "block";
+      }
+      runBtn.disabled = false;
+      await runQuery();
+    }
+  </script>
+</body>
+</html>

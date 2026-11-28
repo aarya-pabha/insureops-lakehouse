@@ -270,8 +270,8 @@ def _hydrate_quarantine_queue_case(
     if not any(case.get("expectations", {}).get("case_id") == "EVAL-07" for case in cases):
         return cases
 
-    sql = (
-        "SELECT claim_id, incurred_amount, quarantine_reason "
+    sql = (  # validated catalog/schema identifiers + bound :p_limit
+        "SELECT claim_id, incurred_amount, quarantine_reason "  # noqa: S608
         f"FROM {catalog}.{schema}.get_quarantine_queue(:p_limit)"
     )
     rows = _execute_sql_rows(

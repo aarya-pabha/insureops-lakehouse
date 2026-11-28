@@ -23,9 +23,6 @@ CREATE TABLE IF NOT EXISTS silver_guideline_chunks (
 CLUSTER BY (source_path)
 TBLPROPERTIES ('delta.enableChangeDataFeed' = 'true');
 
-ALTER TABLE silver_guideline_chunks
-SET TBLPROPERTIES ('delta.enableChangeDataFeed' = 'true');
-
 -- Stage raw Markdown underwriting guidelines without invoking any AI function yet.
 CREATE OR REPLACE TEMP TABLE tmp_guideline_files AS
 SELECT
