@@ -1,11 +1,13 @@
 # Insurance Underwriting & Claims Lakehouse
 
-[![CI](https://github.com/aarya-pabha/insureops-lakehouse/actions/workflows/deploy_bundle.yml/badge.svg)](https://github.com/aarya-pabha/insureops-lakehouse/actions/workflows/deploy_bundle.yml)
-[![Pages](https://github.com/aarya-pabha/insureops-lakehouse/actions/workflows/pages.yml/badge.svg)](https://aarya-pabha.github.io/insureops-lakehouse/)
-[![Live Demo](https://img.shields.io/badge/Live_Demo-Architecture_%26_DuckDB_WASM-077f9c)](https://aarya-pabha.github.io/insureops-lakehouse/)
-[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Azure Databricks](https://img.shields.io/badge/Azure_Databricks-Lakehouse-FF3621?logo=databricks&logoColor=white)](databricks.yml)
-[![Unity Catalog & MLflow 3](https://img.shields.io/badge/Unity_Catalog_%26_MLflow_3-ABAC_%7C_Eval-059669)](docs/ARCHITECTURE_ADR.md)
+[![Apache Spark](https://img.shields.io/badge/PySpark-4.0_%7C_SDP-E25A1C?logo=apachespark&logoColor=white)](src/pipelines/sdp_medallion.py)
+[![Delta Lake](https://img.shields.io/badge/Delta_Lake-VARIANT_%7C_CDF-00ADD4)](src/pipelines/sdp_medallion.py)
+[![Unity Catalog](https://img.shields.io/badge/Unity_Catalog-ABAC_%7C_Metric_Views-059669?logo=databricks&logoColor=white)](src/setup/sql/02_uc_abac_governance.sql)
+[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![MLflow 3](https://img.shields.io/badge/MLflow_3-Tracing_%7C_Eval-0194E2?logo=mlflow&logoColor=white)](src/agents/evaluate_agent.py)
+[![LangGraph](https://img.shields.io/badge/LangGraph-Agentic_RAG-1C3C3C?logo=langchain&logoColor=white)](src/agents/underwriting_agent.py)
+[![FastAPI](https://img.shields.io/badge/FastAPI-OBO_HITL_App-009688?logo=fastapi&logoColor=white)](src/app/app.py)
 
 This repository implements an end-to-end commercial underwriting and claims platform on Azure Databricks. It automates data intake from broker CSVs, emails, and carrier Loss Run PDFs, quarantines arithmetic or OCR anomalies for human underwriter review, and enforces policy-limit and privacy guardrails across AI chat and BI reporting at `$0/hr` idle cost.
 
