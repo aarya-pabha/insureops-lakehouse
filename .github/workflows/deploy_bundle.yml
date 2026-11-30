@@ -40,7 +40,7 @@ jobs:
           java-version: "17"
 
       - name: Set up uv and Python 3.12
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.12"
           enable-cache: true
@@ -60,7 +60,7 @@ jobs:
 
       - name: Setup Databricks CLI
         if: ${{ env._CHECK_DATABRICKS_HOST != '' && (env._CHECK_DATABRICKS_TOKEN != '' || (env._CHECK_DATABRICKS_CLIENT_ID != '' && env._CHECK_DATABRICKS_CLIENT_SECRET != '')) }}
-        uses: databricks/setup-cli@2da6132749245fbffb3c10d57cec219de3669967 # v1.26.0
+        uses: databricks/setup-cli@e1dad86b08f6ea07707aea128ec4bfa76af8db55 # v1.28.0
 
       - name: Validate Databricks Asset Bundle (Dev, OAuth Service Principal)
         if: ${{ env._CHECK_DATABRICKS_HOST != '' && env._CHECK_DATABRICKS_CLIENT_ID != '' && env._CHECK_DATABRICKS_CLIENT_SECRET != '' }}
@@ -115,11 +115,11 @@ jobs:
 
       - name: Setup Databricks CLI
         if: ${{ env._CHECK_DATABRICKS_HOST != '' && (env._CHECK_DATABRICKS_TOKEN != '' || (env._CHECK_DATABRICKS_CLIENT_ID != '' && env._CHECK_DATABRICKS_CLIENT_SECRET != '')) }}
-        uses: databricks/setup-cli@2da6132749245fbffb3c10d57cec219de3669967 # v1.26.0
+        uses: databricks/setup-cli@e1dad86b08f6ea07707aea128ec4bfa76af8db55 # v1.28.0
 
       - name: Set up uv and Python 3.12
         if: ${{ env._CHECK_DATABRICKS_HOST != '' && (env._CHECK_DATABRICKS_TOKEN != '' || (env._CHECK_DATABRICKS_CLIENT_ID != '' && env._CHECK_DATABRICKS_CLIENT_SECRET != '')) }}
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.12"
           enable-cache: true
