@@ -40,7 +40,7 @@ jobs:
           java-version: "17"
 
       - name: Set up uv and Python 3.12
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
           enable-cache: true
@@ -60,7 +60,7 @@ jobs:
 
       - name: Setup Databricks CLI
         if: ${{ env._CHECK_DATABRICKS_HOST != '' && (env._CHECK_DATABRICKS_TOKEN != '' || (env._CHECK_DATABRICKS_CLIENT_ID != '' && env._CHECK_DATABRICKS_CLIENT_SECRET != '')) }}
-        uses: databricks/setup-cli@2da6132749245fbffb3c10d57cec219de3669967 # v1.26.0
+        uses: databricks/setup-cli@d6159e42bf2213e1392ee66089e8cb402dd61764 # v1.32.0
 
       - name: Validate Databricks Asset Bundle (Dev, OAuth Service Principal)
         if: ${{ env._CHECK_DATABRICKS_HOST != '' && env._CHECK_DATABRICKS_CLIENT_ID != '' && env._CHECK_DATABRICKS_CLIENT_SECRET != '' }}
@@ -86,7 +86,7 @@ jobs:
       actions: read
       contents: read
       security-events: write
-    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@a2b667c3c1f146327c5e3ec33cc24173895ae77e # v2.8.0
     with:
       scan-args: |-
         -L
@@ -115,11 +115,11 @@ jobs:
 
       - name: Setup Databricks CLI
         if: ${{ env._CHECK_DATABRICKS_HOST != '' && (env._CHECK_DATABRICKS_TOKEN != '' || (env._CHECK_DATABRICKS_CLIENT_ID != '' && env._CHECK_DATABRICKS_CLIENT_SECRET != '')) }}
-        uses: databricks/setup-cli@2da6132749245fbffb3c10d57cec219de3669967 # v1.26.0
+        uses: databricks/setup-cli@d6159e42bf2213e1392ee66089e8cb402dd61764 # v1.32.0
 
       - name: Set up uv and Python 3.12
         if: ${{ env._CHECK_DATABRICKS_HOST != '' && (env._CHECK_DATABRICKS_TOKEN != '' || (env._CHECK_DATABRICKS_CLIENT_ID != '' && env._CHECK_DATABRICKS_CLIENT_SECRET != '')) }}
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
           enable-cache: true
